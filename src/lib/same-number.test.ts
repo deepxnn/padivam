@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addressChangeForm } from "../forms/address-change";
 import { quickTestForm } from "../forms/quick-test";
 import { formTools } from "./form-agent";
-import { copySection, setField } from "./form-state";
+import { UNCHANGED_VALUE_WARNING, copySection, setField } from "./form-state";
 import { TODAY, filledState } from "./test-fixtures";
 
 const SAME_NUMBER = addressChangeForm.copyRules![0].sameNumberWarning!;
@@ -91,5 +91,22 @@ describe("tools per form", () => {
       "jointAccount",
       "reason",
     ]);
+  });
+});
+
+describe("saving the value already stored", () => {
+  it("warns when set_field stores exactly the value that was already saved", () => {
+    const first = setField(addressChangeForm, withOldAddress(), "newAddress.pincode", "600400", TODAY);
+    expect(first.result.warnings ?? []).not.toContain(UNCHANGED_VALUE_WARNING);
+    // Spoken grouping differs, but the stored value is the same.
+    const again = setField(addressChangeForm, first.state, "newAddress.pincode", "600 400", TODAY);
+    expect(again.result.ok).toBe(true);
+    expect(again.result.warnings).toContain(UNCHANGED_VALUE_WARNING);
+  });
+
+  it("doesn't warn when the value changes", () => {
+    const first = setField(addressChangeForm, withOldAddress(), "newAddress.pincode", "600400", TODAY);
+    const fixed = setField(addressChangeForm, first.state, "newAddress.pincode", "600040", TODAY);
+    expect(fixed.result.warnings ?? []).not.toContain(UNCHANGED_VALUE_WARNING);
   });
 });

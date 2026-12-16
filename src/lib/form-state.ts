@@ -137,6 +137,9 @@ function sameNumberWarning(form: FormDefinition, state: FormState, fieldId: stri
   return undefined;
 }
 
+export const UNCHANGED_VALUE_WARNING =
+  "This is the value already saved. If the person said it was wrong, ask them to say it again digit by digit.";
+
 export const SKIPPED_VALUE = "(skipped)";
 
 export function currentValues(form: FormDefinition, state: FormState, languageCode: string): CurrentValues {
@@ -205,13 +208,18 @@ export function setField(
     return { state, result: { field_id: fieldId, ...validation, ...progress(form, state) } };
   }
 
+  const previous = state[fieldId];
+  const unchanged = previous?.status === "filled" && previous.value === validation.value;
   const next = { ...state, [fieldId]: { status: "filled" as const, value: validation.value } };
   return {
     state: next,
     result: {
       field_id: fieldId,
       ...validation,
-      ...progress(form, next, [fieldId], [sameNumberWarning(form, next, fieldId)]),
+      ...progress(form, next, [fieldId], [
+        sameNumberWarning(form, next, fieldId),
+        unchanged ? UNCHANGED_VALUE_WARNING : undefined,
+      ]),
     },
   };
 }

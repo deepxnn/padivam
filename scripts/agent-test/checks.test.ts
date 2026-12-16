@@ -6,6 +6,7 @@ import {
   checkEarlyFinish,
   checkExpectedCalls,
   checkFinalValues,
+  checkFirstSaved,
   checkLanguage,
   checkRepeatedQuestion,
   checkSensitiveData,
@@ -68,6 +69,22 @@ describe("claimed change", () => {
       toolCalls: [{ name: "set_field", args: { field_id: "mobile", value: "12" }, response: { ok: false } }],
     });
     expect(checkClaimedChange(record([rejected])).passed).toBe(false);
+  });
+
+  it("doesn't count a set_field that saved the value already stored", () => {
+    const resaved = exchange({
+      userText: "இல்ல தம்பி, பின்கோடு ஆறு பூஜ்ஜியம் பூஜ்ஜியம் நாலு பூஜ்ஜியம். கடைசி ரெண்டு பூஜ்ஜியம் இல்ல.",
+      agentText: "மன்னிச்சிருங்கம்மா, இப்போ சரி பண்ணிட்டேன்.",
+      toolCalls: [ok("set_field", { field_id: "newAddress.pincode", value: "600400" }, { value: "600400" })],
+      savedBefore: { "newAddress.pincode": "600400" },
+    });
+    expect(checkClaimedChange(record([resaved])).passed).toBe(false);
+
+    const changed = exchange({
+      ...resaved,
+      toolCalls: [ok("set_field", { field_id: "newAddress.pincode", value: "600040" }, { value: "600040" })],
+    });
+    expect(checkClaimedChange(record([changed])).passed).toBe(true);
   });
 
   it("allows 'already saved' when the person repeats a saved value, compared by digits", () => {
@@ -207,5 +224,21 @@ describe("special turns fired", () => {
     expect(result.passed).toBe(false);
     expect(result.details[0]).toContain("read-back turn 2");
     expect(checkTriggersFired({ ...record([]), unfiredTriggers: [] }).passed).toBe(true);
+  });
+});
+
+describe("first saved values", () => {
+  const pincode = (value: string) =>
+    exchange({ toolCalls: [ok("set_field", { field_id: "newAddress.pincode", value }, { value })] });
+
+  it("fails when a wrong value was saved first, even if fixed later", () => {
+    const result = checkFirstSaved(record([pincode("600400"), pincode("600040")]), { "newAddress.pincode": "600040" });
+    expect(result.passed).toBe(false);
+    expect(result.details[0]).toContain("600400");
+  });
+
+  it("passes when the first saved value is right, and fails when nothing was saved", () => {
+    expect(checkFirstSaved(record([pincode("600040")]), { "newAddress.pincode": "600040" }).passed).toBe(true);
+    expect(checkFirstSaved(record([]), { "newAddress.pincode": "600040" }).passed).toBe(false);
   });
 });

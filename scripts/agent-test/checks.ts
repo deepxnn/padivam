@@ -9,8 +9,8 @@ import type { CheckResult, Exchange, ExpectedValue, Phase, RunRecord, ToolExchan
  */
 const LANGUAGE_PATTERNS: Record<string, { claims: RegExp; allDone: RegExp; script: RegExp }> = {
   "ta-IN": {
-    // Spoken and written stems: changed, corrected, noted, saved, recorded, updated.
-    claims: /மாத்தி|மாற்றி|திருத்தி|குறித்து|குறிச்சு|சேமி|பதிவு (பண்ணி|செஞ்சு|செய்து)|அப்டேட்|நோட் பண்ணி/,
+    // Spoken and written stems: changed, corrected, fixed, noted, saved, recorded, updated.
+    claims: /மாத்தி|மாற்றி|திருத்தி|சரி பண்ணி(ட்டே|ட்டோ|டறே|டுறே)|குறித்து|குறிச்சு|சேமி|பதிவு (பண்ணி|செஞ்சு|செய்து)|அப்டேட்|நோட் பண்ணி/,
     allDone: /எல்லா\s*கேள்வி|கேள்வி\S*\s+(எல்லாம்\s+)?முடி/,
     script: /[஀-௿]/g,
   },
@@ -63,15 +63,27 @@ export function repeatsSavedValue(userText: string | null, saved: Record<string,
   });
 }
 
+/** A set_field that stored exactly the value already there: nothing changed. */
+function savedSameValue(call: ToolExchange, exchange: Exchange): boolean {
+  const field = fieldIdOf(call);
+  return (
+    call.name === "set_field" &&
+    field !== undefined &&
+    exchange.savedBefore?.[field] !== undefined &&
+    call.response.value === exchange.savedBefore[field]
+  );
+}
+
 /**
  * An agent turn says a value was saved or changed, but no tool call in that turn
- * succeeded. Allowed only when the person repeated a value that was already saved.
+ * changed anything (re-saving the same value doesn't count). Allowed only when the
+ * person repeated a value that was already saved.
  */
 export function checkClaimedChange(record: RunRecord): CheckResult {
   const words = LANGUAGE_PATTERNS[record.languageCode];
   const details: string[] = [];
   for (const exchange of record.exchanges) {
-    const saved = exchange.toolCalls.some((call) => call.response.ok === true);
+    const saved = exchange.toolCalls.some((call) => call.response.ok === true && !savedSameValue(call, exchange));
     if (saved || repeatsSavedValue(exchange.userText, exchange.savedBefore)) continue;
     for (const sentence of sentences(exchange.agentText)) {
       if (words?.claims.test(sentence) || ENGLISH_CLAIMS.test(sentence)) {
@@ -240,6 +252,25 @@ export function checkFinished(record: RunRecord, expectConfirmed: boolean): Chec
 export function checkTriggersFired(record: RunRecord): CheckResult {
   const details = (record.unfiredTriggers ?? []).map((t) => `Never fired: ${t}`);
   return { name: "Special turns fired", passed: details.length === 0, details };
+}
+
+/**
+ * The first value successfully saved for each field matches: no wrong value was
+ * stored first and fixed later (e.g. a pincode padded from five digits).
+ */
+export function checkFirstSaved(record: RunRecord, expected: Record<string, ExpectedValue>): CheckResult {
+  const details: string[] = [];
+  for (const [fieldId, want] of Object.entries(expected)) {
+    const first = record.exchanges
+      .flatMap((e) => e.toolCalls)
+      .find((call) => call.name === "set_field" && fieldIdOf(call) === fieldId && call.response.ok === true);
+    const value = typeof first?.response.value === "string" ? first.response.value : undefined;
+    const draft: FormDraft = { confirmed: false, fields: value ? { [fieldId]: { status: "filled", value } } : {} };
+    if (!valueMatches(want, draft, fieldId)) {
+      details.push(`${fieldId}: first saved ${value === undefined ? "nothing" : JSON.stringify(value)}, expected ${JSON.stringify(want)}`);
+    }
+  }
+  return { name: "First saved values", passed: details.length === 0, details };
 }
 
 export type ExpectedCall = {

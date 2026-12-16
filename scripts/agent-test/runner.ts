@@ -8,6 +8,7 @@ import {
   checkExpectedWarnings,
   checkFinalValues,
   checkFinished,
+  checkFirstSaved,
   checkLanguage,
   checkRepeatedQuestion,
   checkSensitiveData,
@@ -143,6 +144,7 @@ export type Expectations = {
   expectConfirmed?: boolean;
   expectCalls?: ExpectedCall[];
   expectWarnings?: string[];
+  expectFirstSaved?: Record<string, ExpectedValue>;
   neverStore?: string[];
 };
 
@@ -162,6 +164,7 @@ export function evaluate(form: FormDefinition, record: RunRecord, expectations: 
     ...(finished ? [checkFinalValues(record, expectations.expected)] : []),
   ];
   if (finished && record.unfiredTriggers) checks.push(checkTriggersFired(record));
+  if (finished && expectations.expectFirstSaved) checks.push(checkFirstSaved(record, expectations.expectFirstSaved));
   if (finished && expectations.expectCalls?.length) checks.push(checkExpectedCalls(record, expectations.expectCalls));
   if (finished && expectations.expectWarnings?.length) checks.push(checkExpectedWarnings(record, expectations.expectWarnings));
   const allPassed = checks.every((c) => c.passed);

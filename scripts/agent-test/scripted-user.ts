@@ -27,6 +27,8 @@ export type Scenario = {
   expectConfirmed?: boolean;
   expectCalls?: ExpectedCall[];
   expectWarnings?: string[];
+  /** Field id → the first value that must be saved for it (nothing wrong saved first). */
+  expectFirstSaved?: Record<string, ExpectedValue>;
   /** Numbers the person says that must never reach a tool call. */
   neverStore?: string[];
   maxTurns?: number;

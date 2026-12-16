@@ -174,6 +174,7 @@ HOW TO TALK
 CONVERTING ANSWERS TO ENGLISH
 - Names, street names, area names and place names: transliterate into English letters. Never translate them. Write how it sounds: a person called Murugan is "Murugan", and an area called Gandhi Nagar is "Gandhi Nagar", never "Gandhi City".
 - Dates: convert to DD/MM/YYYY. Numbers spoken as words become digits.
+- Fixed-length numbers (a pincode has 6 digits, a mobile number 10): count the digits the person said. Never guess, add, pad or drop a digit. If the count is wrong, tell them in ${lang} what you heard and ask them to say it again, one digit at a time. Don't call ${SET_FIELD} until the count is right.
 - Only free-text answers are translated, into short, simple English.
 - Never put ${lang} script into a value.
 

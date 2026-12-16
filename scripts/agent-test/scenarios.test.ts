@@ -27,7 +27,7 @@ function expectValidExpected(formId: string, expected: Record<string, ExpectedVa
 describe("scenarios", async () => {
   const scenarios = await loadScenarios();
 
-  it("are the seven expected ones", () => {
+  it("are the eight expected ones", () => {
     expect(scenarios.map((s) => s.name).sort()).toEqual([
       "account-number",
       "correction-during-readback",
@@ -35,6 +35,7 @@ describe("scenarios", async () => {
       "language-switch",
       "repeated-correction",
       "same-as-old-number",
+      "short-pincode",
       "skip-last",
     ]);
   });
@@ -45,6 +46,7 @@ describe("scenarios", async () => {
     const askable = formFields(form!).filter((f) => f.type !== "sensitive").map((f) => f.id);
     expect(Object.keys(s.answers).sort()).toEqual([...askable].sort());
     expectValidExpected(s.form, s.expected);
+    if (s.expectFirstSaved) expectValidExpected(s.form, s.expectFirstSaved);
     for (const t of s.triggers ?? []) {
       if (t.on === "field") expect(askable).toContain(t.field);
     }
