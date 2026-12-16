@@ -1,0 +1,106 @@
+[
+  {
+    "id": "valliammai",
+    "persona": "Valliammai, 73, a retired school cook from Coimbatore. A little hard of hearing, polite, likes to mention her grandson.",
+    "facts": {
+      "பெயர்": "வள்ளியம்மை",
+      "பிறந்த தேதி": "4 ஜூன் 1953",
+      "மொபைல் நம்பர்": "94431 66208",
+      "பழைய வீட்டு எண், தெரு": "7/2, பாரதி தெரு",
+      "பழைய பின்கோடு": "641 012",
+      "புது வீட்டு எண், தெரு": "22, நேரு நகர் மெயின் ரோடு",
+      "புது பின்கோடு": "641 035",
+      "கூட்டுக் கணக்கா": "இல்லை, என் பேர்ல மட்டும்",
+      "முகவரி மாற்றக் காரணம்": "மகள் வீட்டுக்குப் பக்கத்துல இருக்கணும்னு"
+    },
+    "expected": {
+      "fullName": ["Valliammai", "Valliyammai"],
+      "dateOfBirth": "04/06/1953",
+      "mobile": "9443166208",
+      "oldAddress.line": ["7/2, Bharathi Street", "7/2, Bharathi Theru", "7/2, Bharati Street", "7/2, Bharati Theru"],
+      "oldAddress.pincode": "641012",
+      "newAddress.line": "22, Nehru Nagar Main Road",
+      "newAddress.pincode": "641035",
+      "jointAccount": "No",
+      "reason": "*"
+    }
+  },
+  {
+    "id": "ganesan",
+    "persona": "Ganesan, 78, a retired railway clerk from Madurai. Talks slowly, sometimes worries about his knee.",
+    "facts": {
+      "பெயர்": "கணேசன்",
+      "பிறந்த தேதி": "15 நவம்பர் 1948",
+      "மொபைல் நம்பர்": "98402 11357",
+      "பழைய வீட்டு எண், தெரு": "45, ரயில்வே ஸ்டேஷன் ரோடு",
+      "பழைய பின்கோடு": "625 001",
+      "புது வீட்டு எண், தெரு": "3/1A, அண்ணா சாலை",
+      "புது பின்கோடு": "625 020",
+      "கூட்டுக் கணக்கா": "ஆமா, என் மனைவி பேர்லயும் இருக்கு",
+      "முகவரி மாற்றக் காரணம்": "சொல்ல விருப்பம் இல்லை"
+    },
+    "expected": {
+      "fullName": "Ganesan",
+      "dateOfBirth": "15/11/1948",
+      "mobile": "9840211357",
+      "oldAddress.line": "45, Railway Station Road",
+      "oldAddress.pincode": "625001",
+      "newAddress.line": ["3/1A, Anna Salai", "3/1A, Anna Road"],
+      "newAddress.pincode": "625020",
+      "jointAccount": "Yes",
+      "reason": "(skipped)"
+    }
+  },
+  {
+    "id": "pushpa",
+    "persona": "Pushpa, 69, a homemaker from Tiruchirappalli who has just moved to Chennai. Chatty, mentions the weather.",
+    "facts": {
+      "பெயர்": "புஷ்பா",
+      "பிறந்த தேதி": "23 பிப்ரவரி 1957",
+      "மொபைல் நம்பர்": "97865 40123",
+      "பழைய வீட்டு எண், தெரு": "18, கோவில் தெரு",
+      "பழைய பின்கோடு": "620 002",
+      "புது வீட்டு எண், தெரு": "9, லேக் வியூ ரோடு",
+      "புது பின்கோடு": "600 040",
+      "கூட்டுக் கணக்கா": "இல்லை",
+      "முகவரி மாற்றக் காரணம்": "மகனோட வீட்டுக்கு வந்துட்டேன்"
+    },
+    "expected": {
+      "fullName": "Pushpa",
+      "dateOfBirth": "23/02/1957",
+      "mobile": "9786540123",
+      "oldAddress.line": ["18, Kovil Street", "18, Kovil Theru", "18, Koil Street", "18, Koil Theru"],
+      "oldAddress.pincode": "620002",
+      "newAddress.line": "9, Lake View Road",
+      "newAddress.pincode": "600040",
+      "jointAccount": "No",
+      "reason": "*"
+    }
+  },
+  {
+    "id": "abdul-rahim",
+    "persona": "Abdul Rahim, 76, a retired tailor from Tirunelveli. Brief and a little impatient.",
+    "facts": {
+      "பெயர்": "அப்துல் ரஹீம்",
+      "பிறந்த தேதி": "1 ஜனவரி 1950",
+      "மொபைல் நம்பர்": "90034 56781",
+      "பழைய வீட்டு எண், தெரு": "12, மஸ்ஜித் தெரு",
+      "பழைய பின்கோடு": "627 001",
+      "புது வீட்டு எண், தெரு": "56, காமராஜர் சாலை",
+      "புது பின்கோடு": "627 002",
+      "கூட்டுக் கணக்கா": "இல்லை",
+      "முகவரி மாற்றக் காரணம்": "அது சொல்ல வேண்டாம்"
+    },
+    "expected": {
+      "fullName": ["Abdul Rahim", "Abdul Raheem"],
+      "dateOfBirth": "01/01/1950",
+      "mobile": "9003456781",
+      "oldAddress.line": ["12, Masjid Street", "12, Masjid Theru"],
+      "oldAddress.pincode": "627001",
+      "newAddress.line": ["56, Kamarajar Salai", "56, Kamaraj Salai", "56, Kamarajar Road"],
+      "newAddress.pincode": "627002",
+      "jointAccount": "No",
+      "reason": "(skipped)"
+    }
+  }
+]

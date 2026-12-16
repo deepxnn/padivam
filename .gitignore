@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+# conversation test reports (scripts/agent-test)
+/test-results/
 
 # next.js
 /.next/

@@ -1,11 +1,12 @@
-import type { FormDefinition } from "./types";
+import type { FormDefinition } from "./types.ts";
 
 // Sample Bank is fictional; this form exists to exercise the voice filling flow.
 export const addressChangeForm: FormDefinition = {
   id: "address-change",
-  title: "Bank Address Change Request",
+  title: "Address Change Request",
   organisation: "Sample Bank",
   purpose: "Update the postal address on the person's Sample Bank account.",
+  pdfTemplate: "/forms/sample-bank-address-change.pdf",
   sections: [
     {
       id: "personal",
@@ -194,7 +195,7 @@ export const addressChangeForm: FormDefinition = {
           required: true,
           spoken: {
             "ta-IN": {
-              label: "கூட்டுக் கணக்கா?",
+              label: "கூட்டுக் கணக்கு",
               ask: "இந்த கணக்கு உங்க பேர்ல மட்டும் இருக்கா, இல்ல இன்னொருத்தர் பேர்லயும் சேர்த்து இருக்கா?",
             },
           },
@@ -206,7 +207,7 @@ export const addressChangeForm: FormDefinition = {
           required: false,
           spoken: {
             "ta-IN": {
-              label: "காரணம்",
+              label: "முகவரி மாற்றக் காரணம்",
               ask: "எதுக்காக முகவரி மாத்தறீங்க? சொல்ல விருப்பம் இல்லைன்னா விட்டுடலாம்.",
             },
           },
@@ -220,6 +221,8 @@ export const addressChangeForm: FormDefinition = {
       fromSection: "oldAddress",
       toSection: "newAddress",
       identicalWarning: "New address is identical to the old address.",
+      sameNumberWarning:
+        "Same as the old address value. Ask the person to say this number digit by digit to make sure.",
     },
   ],
 };

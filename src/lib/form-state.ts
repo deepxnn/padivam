@@ -18,8 +18,32 @@ type Progress = {
   next_field: string | null;
   /** True only when remaining_fields is empty. */
   form_complete: boolean;
-  /** Something the person should be asked about, though the change was saved. */
-  warning?: string;
+  /** Things the person should be asked about, though the change was saved. */
+  warnings?: string[];
+};
+
+/**
+ * What we stored, by section, for the read-back. Labels come from the form
+ * definition in both English and the conversation language, so the model
+ * never has to translate them. Fill-by-hand fields are left out.
+ */
+export type CurrentValues = {
+  section_en: string;
+  section_spoken: string;
+  fields: { label_en: string; label_spoken: string; value: string }[];
+}[];
+
+export type FormStatus = "in_progress" | "ready_to_confirm" | "confirmed";
+
+/** The field values plus whether the person has confirmed them all. */
+export type FormDraft = { fields: FormState; confirmed: boolean };
+
+/** Sent back to the model as the response to confirm_form. */
+export type ConfirmResult = {
+  ok: boolean;
+  form_status: FormStatus;
+  reason?: string;
+  fields_to_fix?: { field_id: string; problem: string }[];
 };
 
 /** Sent back to the model as the response to set_field / skip_field. */
@@ -100,14 +124,53 @@ function identicalWarning(
   return undefined;
 }
 
-function progress(form: FormDefinition, state: FormState, changedFieldIds: string[] = []): Progress {
-  const warning = identicalWarning(form, state, changedFieldIds);
+/** The warning for a value with digits that was just set to exactly its paired source value. */
+function sameNumberWarning(form: FormDefinition, state: FormState, fieldId: string): string | undefined {
+  const target = state[fieldId];
+  if (!target?.value || !/[0-9]/.test(target.value)) return undefined;
+  for (const rule of form.copyRules ?? []) {
+    if (!rule.sameNumberWarning || !fieldId.startsWith(`${rule.toSection}.`)) continue;
+    const part = fieldId.slice(rule.toSection.length + 1);
+    if (!copyableParts(form, rule).includes(part)) continue;
+    if (sameValue(state[`${rule.fromSection}.${part}`], target)) return rule.sameNumberWarning;
+  }
+  return undefined;
+}
+
+export const SKIPPED_VALUE = "(skipped)";
+
+export function currentValues(form: FormDefinition, state: FormState, languageCode: string): CurrentValues {
+  return form.sections.map((section) => ({
+    section_en: section.title,
+    section_spoken: section.spokenTitle[languageCode] ?? section.title,
+    fields: section.fields
+      .filter((field) => field.type !== "sensitive")
+      .map((field) => {
+        const fieldState = state[field.id];
+        return {
+          label_en: field.label,
+          label_spoken: field.spoken[languageCode]?.label ?? field.label,
+          value: fieldState?.status === "filled" ? fieldState.value ?? "" : SKIPPED_VALUE,
+        };
+      }),
+  }));
+}
+
+function progress(
+  form: FormDefinition,
+  state: FormState,
+  changedFieldIds: string[] = [],
+  extraWarnings: (string | undefined)[] = [],
+): Progress {
+  const warnings = [identicalWarning(form, state, changedFieldIds), ...extraWarnings].filter(
+    (w): w is string => Boolean(w),
+  );
   const remaining = remainingFields(form, state);
   return {
     remaining_fields: remaining,
     next_field: remaining[0] ?? null,
     form_complete: remaining.length === 0,
-    ...(warning && { warning }),
+    ...(warnings.length > 0 && { warnings }),
   };
 }
 
@@ -145,7 +208,11 @@ export function setField(
   const next = { ...state, [fieldId]: { status: "filled" as const, value: validation.value } };
   return {
     state: next,
-    result: { field_id: fieldId, ...validation, ...progress(form, next, [fieldId]) },
+    result: {
+      field_id: fieldId,
+      ...validation,
+      ...progress(form, next, [fieldId], [sameNumberWarning(form, next, fieldId)]),
+    },
   };
 }
 
@@ -228,4 +295,63 @@ export function copySection(
       ...progress(form, next, changed),
     },
   };
+}
+
+export function initialDraft(form: FormDefinition): FormDraft {
+  return { fields: initialFormState(form), confirmed: false };
+}
+
+export function formStatus(form: FormDefinition, draft: FormDraft): FormStatus {
+  if (draft.confirmed) return "confirmed";
+  return remainingFields(form, draft.fields).length === 0 ? "ready_to_confirm" : "in_progress";
+}
+
+/** Fields whose status or value differs between two states. */
+export function changedFieldIds(before: FormState, after: FormState): string[] {
+  const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...ids].filter(
+    (id) => before[id]?.status !== after[id]?.status || before[id]?.value !== after[id]?.value,
+  );
+}
+
+/** Required fields that are empty, and stored values that no longer pass validation. */
+export function confirmationProblems(
+  form: FormDefinition,
+  state: FormState,
+  today: Date = new Date(),
+): { field_id: string; problem: string }[] {
+  const problems: { field_id: string; problem: string }[] = [];
+  for (const field of formFields(form)) {
+    if (field.type === "sensitive") continue;
+    const fieldState = state[field.id];
+    if (fieldState?.status === "filled") {
+      const check = validateField(field, fieldState.value ?? "", today);
+      if (!check.ok) problems.push({ field_id: field.id, problem: check.reason });
+    } else if (field.required) {
+      problems.push({ field_id: field.id, problem: "Required, but has no value yet." });
+    }
+  }
+  return problems;
+}
+
+export function confirmForm(
+  form: FormDefinition,
+  draft: FormDraft,
+  today: Date = new Date(),
+): { draft: FormDraft; result: ConfirmResult } {
+  const problems = confirmationProblems(form, draft.fields, today);
+  if (problems.length > 0) {
+    const unconfirmed = { ...draft, confirmed: false };
+    return {
+      draft: unconfirmed,
+      result: {
+        ok: false,
+        form_status: formStatus(form, unconfirmed),
+        reason: "The form can't be confirmed yet: some required answers are missing or not valid.",
+        fields_to_fix: problems,
+      },
+    };
+  }
+  const confirmed = { ...draft, confirmed: true };
+  return { draft: confirmed, result: { ok: true, form_status: "confirmed" } };
 }

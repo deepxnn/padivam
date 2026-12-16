@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { LIVE_API_VERSION, LIVE_MODEL, liveSessionConfig } from "@/config/live";
+import { findForm } from "@/forms";
 
 const PLACEHOLDER_KEY = "paste_your_key_here";
 
@@ -9,8 +10,17 @@ const START_WINDOW_MS = 60 * 1000;
 const SESSION_WINDOW_MS = 15 * 60 * 1000;
 
 const FRIENDLY_ERROR = "Could not start a voice session right now. Please try again.";
+const UNKNOWN_FORM_ERROR = "This form isn't available.";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const body: unknown = await request.json().catch(() => null);
+  const formId = typeof body === "object" && body !== null ? (body as { formId?: unknown }).formId : undefined;
+  // Allowlist only: development-only forms are refused in production.
+  const form = findForm(formId, process.env.NODE_ENV === "development");
+  if (!form) {
+    return Response.json({ error: UNKNOWN_FORM_ERROR }, { status: 400 });
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === PLACEHOLDER_KEY) {
     console.error("live-token: GEMINI_API_KEY is not set");
@@ -29,7 +39,7 @@ export async function POST() {
         uses: 1,
         newSessionExpireTime: new Date(now + START_WINDOW_MS).toISOString(),
         expireTime: new Date(now + SESSION_WINDOW_MS).toISOString(),
-        liveConnectConstraints: { model: LIVE_MODEL, config: liveSessionConfig() },
+        liveConnectConstraints: { model: LIVE_MODEL, config: liveSessionConfig(form) },
       },
     });
 

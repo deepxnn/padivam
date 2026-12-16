@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { conversationLanguage } from "@/config/language";
-import { activeForm } from "@/forms";
+import { defaultForm, findForm, isDevOnlyForm } from "@/forms";
 import { runFormTool } from "@/lib/form-agent";
-import { initialFormState, nextField, type FormState } from "@/lib/form-state";
+import { initialDraft, nextField, type FormDraft } from "@/lib/form-state";
 import { LiveSession, type DebugEvent, type LiveStatus, type Speaker } from "@/lib/live-session";
 import DebugLog, { type LoggedEvent } from "./DebugLog";
 import FormPanel from "./FormPanel";
@@ -12,7 +12,8 @@ import FormPanel from "./FormPanel";
 // `ended` marks a model turn that has finished, so the next words start a new bubble.
 type TranscriptEntry = { id: number; speaker: Speaker; text: string; ended?: boolean };
 
-const SHOW_DEBUG_LOG = process.env.NODE_ENV === "development";
+const IS_DEV = process.env.NODE_ENV === "development";
+const SHOW_DEBUG_LOG = IS_DEV;
 const DEBUG_LOG_LIMIT = 500;
 
 const STATUS_TEXT: Record<LiveStatus, string> = {
@@ -26,13 +27,18 @@ const STATUS_TEXT: Record<LiveStatus, string> = {
 
 const SPEAKER_LABEL: Record<Speaker, string> = { user: "You", model: "Padivam" };
 
-export default function VoiceSession() {
+export default function VoiceSession({ formId }: { formId: string }) {
+  const form = findForm(formId, IS_DEV) ?? defaultForm();
   const [status, setStatus] = useState<LiveStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
-  const [formState, setFormState] = useState<FormState>(() => initialFormState(activeForm));
-  // Tool calls need the latest state synchronously, before React re-renders.
-  const formStateRef = useRef(formState);
+  const [draft, setDraft] = useState<FormDraft>(() => initialDraft(form));
+  // How many times each field's value has changed; a new count replays its highlight.
+  const [changeCounts, setChangeCounts] = useState<Record<string, number>>({});
+  // Tool calls need the latest draft synchronously, before React re-renders.
+  const draftRef = useRef(draft);
+  // Fields changed since the model last finished speaking; confirm_form is refused until they're read back.
+  const changedThisTurn = useRef<string[]>([]);
   const sessionRef = useRef<LiveSession | null>(null);
   const nextId = useRef(0);
   const [debugLog, setDebugLog] = useState<LoggedEvent[]>([]);
@@ -74,17 +80,29 @@ export default function VoiceSession() {
     setTranscript([]);
     followTranscript.current = true;
     // A new session doesn't know earlier answers, so it starts from a blank form.
-    const blank = initialFormState(activeForm);
-    formStateRef.current = blank;
-    setFormState(blank);
+    const blank = initialDraft(form);
+    draftRef.current = blank;
+    changedThisTurn.current = [];
+    setDraft(blank);
+    setChangeCounts({});
 
-    const session = new LiveSession({
+    const session = new LiveSession(form, {
       onStatus: setStatus,
       onError: setError,
       onToolCall: (name, args) => {
-        const { state, response } = runFormTool(activeForm, formStateRef.current, name, args);
-        formStateRef.current = state;
-        setFormState(state);
+        const { draft: next, response, changed } = runFormTool(form, draftRef.current, name, args, {
+          changedThisTurn: changedThisTurn.current,
+        });
+        draftRef.current = next;
+        changedThisTurn.current = [...changedThisTurn.current, ...changed];
+        setDraft(next);
+        if (changed.length > 0) {
+          setChangeCounts((prev) => {
+            const counts = { ...prev };
+            for (const id of changed) counts[id] = (counts[id] ?? 0) + 1;
+            return counts;
+          });
+        }
         return response;
       },
       // Transcription arrives in small pieces; join pieces from the same
@@ -97,12 +115,14 @@ export default function VoiceSession() {
           }
           return [...prev, { id: nextId.current++, speaker, text }];
         }),
-      onTurnEnd: () =>
+      onTurnEnd: (endedBy) => {
+        if (endedBy === "turn complete") changedThisTurn.current = [];
         setTranscript((prev) => {
           const last = prev[prev.length - 1];
           if (!last || last.ended) return prev;
           return [...prev.slice(0, -1), { ...last, ended: true }];
-        }),
+        });
+      },
       onDebug: SHOW_DEBUG_LOG ? logDebug : undefined,
     });
     sessionRef.current = session;
@@ -131,6 +151,12 @@ export default function VoiceSession() {
           >
             {active ? "Stop" : "Start"}
           </button>
+
+          {isDevOnlyForm(form.id) && (
+            <p className="rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-900 dark:bg-violet-900 dark:text-violet-100">
+              {form.title} form
+            </p>
+          )}
 
           <p role="status" aria-live="polite" className="text-lg text-zinc-700 dark:text-zinc-300">
             {STATUS_TEXT[status]}
@@ -174,10 +200,11 @@ export default function VoiceSession() {
 
         <div className="mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:min-h-0 lg:overflow-y-auto lg:pr-2">
           <FormPanel
-            form={activeForm}
-            state={formState}
+            form={form}
+            draft={draft}
             languageCode={conversationLanguage.code}
-            nextFieldId={active ? nextField(activeForm, formState) : null}
+            nextFieldId={active ? nextField(form, draft.fields) : null}
+            changeCounts={changeCounts}
           />
         </div>
       </div>

@@ -17,9 +17,7 @@ import {
 import { copySection, initialFormState, setField, skipField, type FormState } from "./form-state";
 import { buildSystemInstruction, formTools, runFormTool } from "./form-agent";
 import { conversationLanguage } from "../config/language";
-
-// Local time, so the test doesn't depend on the machine's time zone.
-const TODAY = new Date(2026, 11, 16);
+import { ANSWERS, TODAY, filledState } from "./test-fixtures";
 
 const value = (r: { ok: boolean; value?: string }) => (r.ok ? r.value : undefined);
 
@@ -293,22 +291,23 @@ describe("copy from old address", () => {
   });
 
   it("is reachable through runFormTool with the declared tool name", () => {
-    const { state } = runFormTool(form, withOldAddress(), "copy_from_old_address", { parts: ["city"] }, TODAY);
-    expect(state["newAddress.city"].value).toBe("Madurai");
+    const draft = { fields: withOldAddress(), confirmed: false };
+    const { draft: next } = runFormTool(form, draft, "copy_from_old_address", { parts: ["city"] }, { today: TODAY });
+    expect(next.fields["newAddress.city"].value).toBe("Madurai");
   });
 
   it("warns when the new address becomes identical to the old one", () => {
     const copied = copySection(form, withOldAddress(), rule, ["line", "area", "city", "pincode"], TODAY);
-    expect(copied.result.warning).toBe("New address is identical to the old address.");
+    expect(copied.result.warnings).toContain("New address is identical to the old address.");
 
     let state = copySection(form, withOldAddress(), rule, ["line", "area", "city"], TODAY).state;
     const last = setField(form, state, "newAddress.pincode", "625 020", TODAY);
     expect(last.result.ok).toBe(true);
-    expect(last.result.warning).toBe("New address is identical to the old address.");
+    expect(last.result.warnings).toContain("New address is identical to the old address.");
     state = last.state;
 
     // District and state aren't in the old address, so they don't affect the check.
-    expect(setField(form, state, "newAddress.state", "Tamil Nadu", TODAY).result.warning).toBe(
+    expect(setField(form, state, "newAddress.state", "Tamil Nadu", TODAY).result.warnings).toContain(
       "New address is identical to the old address.",
     );
   });
@@ -316,28 +315,28 @@ describe("copy from old address", () => {
   it("ignores case when comparing", () => {
     let state = copySection(form, withOldAddress(), rule, ["area", "city", "pincode"], TODAY).state;
     const result = setField(form, state, "newAddress.line", "12, GANDHI STREET", TODAY).result;
-    expect(result.warning).toBe("New address is identical to the old address.");
+    expect(result.warnings).toContain("New address is identical to the old address.");
     state = setField(form, state, "newAddress.line", "14, Gandhi Street", TODAY).state;
     expect(state["newAddress.line"].value).toBe("14, Gandhi Street");
   });
 
   it("doesn't warn when any part differs or is still empty", () => {
     const partial = copySection(form, withOldAddress(), rule, ["area", "city", "pincode"], TODAY);
-    expect(partial.result.warning).toBeUndefined();
+    expect(partial.result.warnings).toBeUndefined();
     const different = setField(form, partial.state, "newAddress.line", "14, Gandhi Street", TODAY);
-    expect(different.result.warning).toBeUndefined();
+    expect(different.result.warnings).toBeUndefined();
   });
 
   it("doesn't warn on changes outside the new address", () => {
     const state = copySection(form, withOldAddress(), rule, ["line", "area", "city", "pincode"], TODAY).state;
-    expect(setField(form, state, "fullName", "Murugan", TODAY).result.warning).toBeUndefined();
+    expect(setField(form, state, "fullName", "Murugan", TODAY).result.warnings).toBeUndefined();
   });
 });
 
 describe("session config", () => {
   it("declares the copy tool and mentions it in the instruction", () => {
     const names = formTools(addressChangeForm).map((tool) => tool.name);
-    expect(names).toEqual(["set_field", "skip_field", "copy_from_old_address"]);
+    expect(names).toEqual(["set_field", "skip_field", "copy_from_old_address", "confirm_form"]);
     const instruction = buildSystemInstruction(addressChangeForm, conversationLanguage);
     expect(instruction).toContain("copy_from_old_address");
     expect(instruction).toContain("New address is identical to the old address.");
@@ -348,36 +347,7 @@ describe("session config", () => {
 describe("remaining fields and form completion", () => {
   const form = addressChangeForm;
 
-  // Every askable field with a valid answer, in form order.
-  const ANSWERS: Record<string, string> = {
-    fullName: "Murugan",
-    dateOfBirth: "05/08/1958",
-    mobile: "9876543210",
-    email: "murugan@example.com",
-    "oldAddress.line": "12, Gandhi Street",
-    "oldAddress.area": "Gandhi Nagar",
-    "oldAddress.city": "Madurai",
-    "oldAddress.pincode": "625020",
-    "newAddress.line": "4, Lake Road",
-    "newAddress.area": "Anna Nagar",
-    "newAddress.city": "Chennai",
-    "newAddress.district": "Chennai",
-    "newAddress.state": "Tamil Nadu",
-    "newAddress.pincode": "600040",
-    addressProof: "Voter ID",
-    jointAccount: "No",
-    reason: "Moved to live with my son",
-  };
-
-  function fill(ids: string[]): FormState {
-    let state = initialFormState(form);
-    for (const id of ids) {
-      const { state: next, result } = setField(form, state, id, ANSWERS[id], TODAY);
-      expect(result.ok, id).toBe(true);
-      state = next;
-    }
-    return state;
-  }
+  const fill = (ids: string[]) => filledState(ids);
 
   it("lists every askable field in form order at the start, never fill-by-hand fields", () => {
     const { result } = setField(form, initialFormState(form), "fullName", "Murugan", TODAY);

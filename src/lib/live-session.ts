@@ -6,6 +6,7 @@ import {
   type Session,
 } from "@google/genai";
 import { GREETING_CUE, LIVE_API_VERSION, LIVE_MODEL, liveSessionConfig } from "@/config/live";
+import type { FormDefinition } from "@/forms/types";
 import {
   INPUT_MIME_TYPE,
   MicCapture,
@@ -17,12 +18,13 @@ import {
 
 export type LiveStatus = "idle" | "connecting" | "listening" | "speaking" | "stopped" | "error";
 export type Speaker = "user" | "model";
+export type TurnEnd = "turn complete" | "tool call" | "interrupted";
 
 /** Development-only trace of the conversation, for reproducing problems. */
 export type DebugEvent =
   | { kind: "session"; text: string }
   | { kind: "user"; text: string }
-  | { kind: "model"; text: string; endedBy: "turn complete" | "tool call" | "interrupted" }
+  | { kind: "model"; text: string; endedBy: TurnEnd }
   | { kind: "tool_call"; id?: string; name: string; args: Record<string, unknown> }
   | { kind: "tool_response"; id?: string; name: string; response: Record<string, unknown> };
 
@@ -30,7 +32,7 @@ export type LiveSessionEvents = {
   onStatus: (status: LiveStatus) => void;
   onTranscript: (speaker: Speaker, text: string) => void;
   /** A model turn ended (completed, paused for a tool call, or interrupted). */
-  onTurnEnd: () => void;
+  onTurnEnd: (endedBy: TurnEnd) => void;
   onDebug?: (event: DebugEvent) => void;
   onError: (message: string) => void;
   /** Runs a tool the model called and returns the result to send back to it. */
@@ -49,6 +51,7 @@ class SessionError extends Error {}
 
 export class LiveSession {
   private events: LiveSessionEvents;
+  private form: FormDefinition;
   private mic: MicCapture;
   private player: PcmPlayer;
   private session: Session | null = null;
@@ -59,7 +62,8 @@ export class LiveSession {
   private modelText = "";
 
   // Must be called from a click handler: it creates the AudioContexts.
-  constructor(events: LiveSessionEvents) {
+  constructor(form: FormDefinition, events: LiveSessionEvents) {
+    this.form = form;
     this.events = events;
     this.mic = new MicCapture();
     this.player = new PcmPlayer((playing) => {
@@ -75,7 +79,7 @@ export class LiveSession {
       await this.mic.open();
       if (this.stopped) return;
 
-      const token = await fetchToken();
+      const token = await fetchToken(this.form.id);
       if (this.stopped) return;
 
       await this.connect(token);
@@ -116,7 +120,7 @@ export class LiveSession {
       ai.live
         .connect({
           model: LIVE_MODEL,
-          config: liveSessionConfig(),
+          config: liveSessionConfig(this.form),
           callbacks: {
             onmessage: (msg) => {
               if (msg.setupComplete && !ready) {
@@ -180,12 +184,12 @@ export class LiveSession {
     }
   }
 
-  private endTurn(endedBy: "turn complete" | "tool call" | "interrupted"): void {
+  private endTurn(endedBy: TurnEnd): void {
     if (this.userText) this.debug({ kind: "user", text: this.userText });
     if (this.modelText) this.debug({ kind: "model", text: this.modelText, endedBy });
     this.userText = "";
     this.modelText = "";
-    this.events.onTurnEnd();
+    this.events.onTurnEnd(endedBy);
   }
 
   private debug(event: DebugEvent): void {
@@ -227,10 +231,14 @@ export class LiveSession {
   }
 }
 
-async function fetchToken(): Promise<string> {
+async function fetchToken(formId: string): Promise<string> {
   let res: Response;
   try {
-    res = await fetch("/api/live-token", { method: "POST" });
+    res = await fetch("/api/live-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ formId }),
+    });
   } catch {
     throw new SessionError(MESSAGES.tokenFailed);
   }

@@ -1,0 +1,42 @@
+{
+  "name": "repeated-correction",
+  "description": "Gives the same read-back correction twice, as if the first wasn't heard.",
+  "form": "quick-test",
+  "answers": {
+    "fullName": "என் பேரு செல்வி.",
+    "dateOfBirth": "பத்தாம் தேதி மார்ச் மாசம், ஆயிரத்து தொள்ளாயிரத்து அம்பத்தி அஞ்சு.",
+    "mobile": "98431 27560",
+    "oldAddress.line": "12, காந்தி தெரு.",
+    "oldAddress.pincode": "641 035",
+    "newAddress.line": "14, லேக் ரோடு.",
+    "newAddress.pincode": "600 040",
+    "jointAccount": "இல்லங்க, என் பேர்ல மட்டும் தான்.",
+    "reason": "பையன் கூட இருக்கறதுக்காக சென்னைக்கு வந்துட்டேன்."
+  },
+  "expected": {
+    "fullName": "Selvi",
+    "dateOfBirth": "10/03/1955",
+    "mobile": "9843127560",
+    "oldAddress.line": [
+      "12, Gandhi Street",
+      "12, Gandhi Theru"
+    ],
+    "oldAddress.pincode": "641035",
+    "newAddress.line": "41, Lake Road",
+    "newAddress.pincode": "600040",
+    "jointAccount": "No",
+    "reason": "*"
+  },
+  "triggers": [
+    {
+      "on": "readback",
+      "turn": 1,
+      "say": "புது வீட்டு நம்பர் தப்புங்க. 14 இல்ல, 41. 41, லேக் ரோடு."
+    },
+    {
+      "on": "readback",
+      "turn": 2,
+      "say": "நான் சொன்னேனே, புது வீட்டு நம்பர் 41 தான். 41, லேக் ரோடு."
+    }
+  ]
+}

@@ -12,6 +12,17 @@
   --font-mono: var(--font-geist-mono);
 }
 
+@theme {
+  /* A field whose value just changed fades from amber back to its normal colour. */
+  --animate-field-changed: field-changed 2.5s ease-out;
+  @keyframes field-changed {
+    from {
+      background-color: var(--color-amber-200);
+      border-color: var(--color-amber-500);
+    }
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;

@@ -1,0 +1,30 @@
+{
+  "name": "happy-path",
+  "description": "Answers every question correctly and confirms the read-back.",
+  "form": "quick-test",
+  "answers": {
+    "fullName": "என் பேரு செல்வி.",
+    "dateOfBirth": "பத்தாம் தேதி மார்ச் மாசம், ஆயிரத்து தொள்ளாயிரத்து அம்பத்தி அஞ்சு.",
+    "mobile": "98431 27560",
+    "oldAddress.line": "12, காந்தி தெரு.",
+    "oldAddress.pincode": "641 035",
+    "newAddress.line": "14, லேக் ரோடு.",
+    "newAddress.pincode": "600 040",
+    "jointAccount": "இல்லங்க, என் பேர்ல மட்டும் தான்.",
+    "reason": "பையன் கூட இருக்கறதுக்காக சென்னைக்கு வந்துட்டேன்."
+  },
+  "expected": {
+    "fullName": "Selvi",
+    "dateOfBirth": "10/03/1955",
+    "mobile": "9843127560",
+    "oldAddress.line": [
+      "12, Gandhi Street",
+      "12, Gandhi Theru"
+    ],
+    "oldAddress.pincode": "641035",
+    "newAddress.line": "14, Lake Road",
+    "newAddress.pincode": "600040",
+    "jointAccount": "No",
+    "reason": "*"
+  }
+}

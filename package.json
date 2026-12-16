@@ -7,11 +7,15 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "make:template": "node scripts/make-form-template.mjs",
+    "agent:test": "node --env-file-if-exists=.env.local --import ./scripts/agent-test/register.mjs scripts/agent-test/run.ts",
+    "agent:simulate": "node --env-file-if-exists=.env.local --import ./scripts/agent-test/register.mjs scripts/agent-test/run.ts --simulate"
   },
   "dependencies": {
     "@google/genai": "3.10.0",
     "next": "16.5.2",
+    "pdf-lib": "1.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

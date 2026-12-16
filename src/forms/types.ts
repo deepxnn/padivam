@@ -56,6 +56,13 @@ export type CopyRule = {
    * to fromSection. A warning, not a refusal: the person may confirm it.
    */
   identicalWarning?: string;
+  /**
+   * Returned when set_field stores a value containing digits (a house number,
+   * a pincode) that is identical to the paired fromSection value. Speech
+   * recognition tends to repeat a number it has just heard, so the agent asks
+   * for it again digit by digit.
+   */
+  sameNumberWarning?: string;
 };
 
 export type FormDefinition = {
@@ -66,6 +73,11 @@ export type FormDefinition = {
   purpose: string;
   sections: FormSection[];
   copyRules?: CopyRule[];
+  /**
+   * URL path (under public/) of the fillable PDF version of this form. Its
+   * fields are named after the field ids, so filling is a direct mapping.
+   */
+  pdfTemplate?: string;
 };
 
 export function sectionOf(form: FormDefinition, sectionId: string): FormSection | undefined {
