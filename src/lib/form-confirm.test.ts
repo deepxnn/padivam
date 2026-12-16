@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addressChangeForm as form } from "../forms/address-change";
 import { buildSystemInstruction, runFormTool } from "./form-agent";
-import { formStatus, initialDraft, type CurrentValues, type FormDraft } from "./form-state";
+import { formStatus, initialDraft, spokenDigits, type CurrentValues, type FormDraft } from "./form-state";
 import { allForms } from "../forms";
 import { conversationLanguage } from "../config/language";
 import { ANSWERS, TODAY, filledState } from "./test-fixtures";
@@ -168,5 +168,42 @@ describe("changed fields", () => {
     expect(run(draft, "set_field", { field_id: "mobile", value: "9876543210" }).changed).toEqual([]);
     expect(run(draft, "set_field", { field_id: "mobile", value: "12" }).changed).toEqual([]);
     expect(run(draft, "confirm_form").changed).toEqual([]);
+  });
+});
+
+describe("value_spoken for the read-back", () => {
+  const words = conversationLanguage.digitWords;
+
+  it("says a mobile number one word per digit, in two groups of five", () => {
+    const spoken = spokenDigits("phone", "9786540123", words)!;
+    expect(spoken).toBe("ஒன்பது ஏழு எட்டு ஆறு அஞ்சு, நாலு பூஜ்ஜியம் ஒன்னு ரெண்டு மூணு");
+    const groups = spoken.split(", ").map((g) => g.split(" "));
+    expect(groups.map((g) => g.length)).toEqual([5, 5]);
+  });
+
+  it("says a pincode one word per digit, in two groups of three", () => {
+    const spoken = spokenDigits("pincode", "600040", words)!;
+    expect(spoken).toBe("ஆறு பூஜ்ஜியம் பூஜ்ஜியம், பூஜ்ஜியம் நாலு பூஜ்ஜியம்");
+    expect(spoken.split(", ").map((g) => g.split(" ").length)).toEqual([3, 3]);
+  });
+
+  it("gives nothing unless it is exactly 10 or 6 digits, for other field types, or without digit words", () => {
+    expect(spokenDigits("phone", "978654012", words)).toBeUndefined();
+    expect(spokenDigits("phone", "97865401234", words)).toBeUndefined();
+    expect(spokenDigits("pincode", "60004", words)).toBeUndefined();
+    expect(spokenDigits("pincode", "6000400", words)).toBeUndefined();
+    expect(spokenDigits("pincode", "(skipped)", words)).toBeUndefined();
+    expect(spokenDigits("addressLine", "12, Gandhi Street", words)).toBeUndefined();
+    expect(spokenDigits("phone", "9786540123", undefined)).toBeUndefined();
+  });
+
+  it("is in current_values for mobile and pincodes only", () => {
+    const { response } = run(complete(), "confirm_form");
+    const fields = (response.current_values as CurrentValues).flatMap((s) => s.fields);
+    const spoken = fields.filter((f) => f.value_spoken).map((f) => f.label_en);
+    expect(spoken).toEqual(["Mobile number", "Pincode", "Pincode"]);
+    expect(fields.find((f) => f.label_en === "Mobile number")?.value_spoken).toBe(
+      "ஒன்பது எட்டு ஏழு ஆறு அஞ்சு, நாலு மூணு ரெண்டு ஒன்னு பூஜ்ஜியம்",
+    );
   });
 });

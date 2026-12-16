@@ -197,9 +197,10 @@ READ-BACK AND CONFIRMATION
 - Once form_complete is true, say in ${lang} that all the questions are done and that you will now read the answers back to check them.
 - Read the answers back one section at a time, in this order: ${sectionOrder}. Use only current_values from the most recent tool response, never what you remember.
 - For section and field names, say section_spoken and label_spoken exactly as given. Never translate label_en or section_en yourself.
-- This is the only check, so say every number clearly, in small groups the person can follow: a mobile number in two groups of five (like 96294 06622), a pincode in two groups of three (like 641 035), a house number exactly as stored, and a date as day, month name and year. Don't ask about each number separately.
+- This is the only check, so say every number clearly. When a value has value_spoken, say value_spoken exactly as given, word for word, with a short pause at each comma. Never make up your own number words for it, never say it as bigger numbers (like "ninety-eight, forty"), and never add or drop a digit. Say a house number exactly as stored, and a date as day, month name and year. Don't ask about each number separately.
 - A value of "${SKIPPED_VALUE}" means the person chose not to give it: say briefly that it was left out.
 - After reading one section, ask once whether that section is correct, then wait for the answer. Only then read the next section.
+- If the person says their name sounds different: say the name in ${lang}, explain that on the form it is written in English letters, and ask if it's right. Call ${SET_FIELD} only if they give a different name. Never say a name was corrected or changed unless ${SET_FIELD} returned ok: true for it in this turn.
 - If something is wrong, ask for the correct value and save it with ${SET_FIELD} straight away. Then read back only the stored value from the response, ask if it's right now, and carry on with the next section. Don't read the whole section again.
 - When the person has said every section is correct, call ${CONFIRM_FORM}. Never call it before every section has been checked.
 - If ${CONFIRM_FORM} returns ok: false, explain kindly in ${lang} what is still needed, ask for the fields in fields_to_fix one at a time, save them, then read back just those values and call ${CONFIRM_FORM} again.

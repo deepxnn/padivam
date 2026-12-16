@@ -88,4 +88,7 @@
 - Simulated runs found a real agent bug: when a pincode was said with only five digits, the agent padded it to six without asking, then "fixed" it by saving the same wrong value again. Added a rule never to guess digits, a warning from our code when set_field saves an unchanged value, a stricter claimed-change check, and a short-pincode scenario.
 - Simulated users also accepted wrong values in the read-back. Real people may do the same, which is why the family/helper review step matters.
 - Other simulated failures were the simulated user saying values different from its own profile; tightened its instructions.
+- Simulated runs found the agent reading correct numbers aloud wrongly (an extra digit, or "ninety-eight forty" style), so people rejected correct values. Our code now generates the exact spoken digits for the read-back.
+- The agent once claimed a name was "corrected" without saving it. Added a rule to explain the English spelling instead.
+- Considered making the digit count enforceable with a separate digits_heard argument, but skipped it: the model writes both values, so it can make the same mistake in both. The read-back and helper review remain the safety net.
 

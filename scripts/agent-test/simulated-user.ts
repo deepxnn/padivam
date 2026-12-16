@@ -64,7 +64,7 @@ export function simulatedUser(apiKey: string, profile: Profile, model = DEFAULT_
           const response = await ai.models.generateContent({
             model,
             contents: history,
-            config: { systemInstruction, temperature: 0.9, maxOutputTokens: 200 },
+            config: { systemInstruction, temperature: 0.5, maxOutputTokens: 200 },
           });
           text = response.text?.trim();
           break;

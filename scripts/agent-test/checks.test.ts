@@ -96,6 +96,41 @@ describe("claimed change", () => {
     expect(checkClaimedChange(record([repeated])).passed).toBe(true);
   });
 
+  it("allows re-saving a stored number the person repeated in Tamil digit words", () => {
+    const repeated = exchange({
+      userText: "மொபைல் நம்பர் அப்படி இல்ல. ஒன்பது எட்டு நாலு பூஜ்ஜியம் ரெண்டு, ஒன்று ஒன்று மூன்று ஐந்து ஏழு.",
+      agentText: "இப்போ மொபைல் நம்பர் சேமிச்சிருக்கேன்.",
+      toolCalls: [ok("set_field", { field_id: "mobile", value: "9840211357" }, { value: "9840211357" })],
+      savedBefore: { mobile: "9840211357" },
+    });
+    expect(checkClaimedChange(record([repeated])).passed).toBe(true);
+
+    // Spoken forms with suffixes ("மூணுங்க") count too.
+    const suffixed = exchange({
+      ...repeated,
+      userText: "ஒன்பது ஏழு எட்டு ஆறு அஞ்சு, நாலு பூஜ்ஜியம் ஒன்னு ரெண்டு மூணுங்க.",
+      savedBefore: { mobile: "9786540123" },
+      toolCalls: [],
+    });
+    expect(checkClaimedChange(record([suffixed])).passed).toBe(true);
+  });
+
+  it("still fails when the digit words give a different number, or there are none", () => {
+    const different = exchange({
+      userText: "ஒன்பது எட்டு நாலு பூஜ்ஜியம் ரெண்டு, ஒன்று ஒன்று மூன்று ஐந்து எட்டு.",
+      agentText: "சரி, மாத்திட்டேன்.",
+      savedBefore: { mobile: "9840211357" },
+    });
+    expect(checkClaimedChange(record([different])).passed).toBe(false);
+
+    const name = exchange({
+      userText: "என் பேரு வள்ளியம்மைன்னு சொல்லணும்.",
+      agentText: "உங்க பேர் வள்ளியம்மைன்னு ஆங்கிலத்துல சரியா பதிவு செஞ்சுக்கிறேன்.",
+      savedBefore: { fullName: "Valliyammai" },
+    });
+    expect(checkClaimedChange(record([name])).passed).toBe(false);
+  });
+
   it("fails when the person gives a new value and the agent says it changed it without set_field", () => {
     const unsaved = exchange({
       userText: "புது வீட்டு நம்பர் தப்புங்க. 14 இல்ல, 41. 41, லேக் ரோடு.",

@@ -3,8 +3,10 @@ import {
   sectionOf,
   type CopyRule,
   type FieldDefinition,
+  type FieldType,
   type FormDefinition,
 } from "../forms/types";
+import { findLanguage } from "../config/language";
 import { validateField } from "./form-validation";
 
 export type FieldStatus = "empty" | "filled" | "skipped" | "handFill";
@@ -30,7 +32,7 @@ type Progress = {
 export type CurrentValues = {
   section_en: string;
   section_spoken: string;
-  fields: { label_en: string; label_spoken: string; value: string }[];
+  fields: { label_en: string; label_spoken: string; value: string; value_spoken?: string }[];
 }[];
 
 export type FormStatus = "in_progress" | "ready_to_confirm" | "confirmed";
@@ -138,7 +140,29 @@ function sameNumberWarning(form: FormDefinition, state: FormState, fieldId: stri
 }
 
 export const UNCHANGED_VALUE_WARNING =
-  "This is the value already saved. If the person said it was wrong, ask them to say it again digit by digit.";
+  "This is the value already saved. If the person said it was wrong, you may have read it out wrong or heard it wrong: read the value back exactly (value_spoken, if it has one), digit by digit, and ask. If they still say it's wrong, ask them to say it digit by digit.";
+
+// How fixed-length numbers are grouped when read back: mobile 5+5, pincode 3+3.
+const SPOKEN_GROUPS: Partial<Record<FieldType, number[]>> = { phone: [5, 5], pincode: [3, 3] };
+
+/**
+ * A number as words, one per digit, in groups ("ஒன்பது ஏழு …, நாலு …"), so the
+ * model reads it exactly instead of composing number words itself. Undefined
+ * when the field has no grouping, the language has no digit words, or the
+ * value doesn't fit the grouping.
+ */
+export function spokenDigits(type: FieldType, value: string, digitWords: string[] | undefined): string | undefined {
+  const groups = SPOKEN_GROUPS[type];
+  if (!groups || !digitWords || digitWords.length !== 10) return undefined;
+  if (!/^\d+$/.test(value) || value.length !== groups.reduce((a, b) => a + b, 0)) return undefined;
+  const words: string[] = [];
+  let start = 0;
+  for (const size of groups) {
+    words.push([...value.slice(start, start + size)].map((d) => digitWords[Number(d)]).join(" "));
+    start += size;
+  }
+  return words.join(", ");
+}
 
 export const SKIPPED_VALUE = "(skipped)";
 
@@ -150,10 +174,13 @@ export function currentValues(form: FormDefinition, state: FormState, languageCo
       .filter((field) => field.type !== "sensitive")
       .map((field) => {
         const fieldState = state[field.id];
+        const value = fieldState?.status === "filled" ? fieldState.value ?? "" : SKIPPED_VALUE;
+        const valueSpoken = spokenDigits(field.type, value, findLanguage(languageCode)?.digitWords);
         return {
           label_en: field.label,
           label_spoken: field.spoken[languageCode]?.label ?? field.label,
-          value: fieldState?.status === "filled" ? fieldState.value ?? "" : SKIPPED_VALUE,
+          value,
+          ...(valueSpoken && { value_spoken: valueSpoken }),
         };
       }),
   }));

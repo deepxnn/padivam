@@ -7,12 +7,32 @@ import type { CheckResult, Exchange, ExpectedValue, Phase, RunRecord, ToolExchan
  * is always checked too. Matches are reported with the sentence they came from,
  * so a person can judge false positives.
  */
-const LANGUAGE_PATTERNS: Record<string, { claims: RegExp; allDone: RegExp; script: RegExp }> = {
+type LanguagePatterns = {
+  claims: RegExp;
+  allDone: RegExp;
+  script: RegExp;
+  /** Single-digit words people say, written and spoken forms, mapped to the digit. */
+  digitWords?: Record<string, string>;
+};
+
+const LANGUAGE_PATTERNS: Record<string, LanguagePatterns> = {
   "ta-IN": {
     // Spoken and written stems: changed, corrected, fixed, noted, saved, recorded, updated.
     claims: /மாத்தி|மாற்றி|திருத்தி|சரி பண்ணி(ட்டே|ட்டோ|டறே|டுறே)|குறித்து|குறிச்சு|சேமி|பதிவு (பண்ணி|செஞ்சு|செய்து)|அப்டேட்|நோட் பண்ணி/,
     allDone: /எல்லா\s*கேள்வி|கேள்வி\S*\s+(எல்லாம்\s+)?முடி/,
     script: /[஀-௿]/g,
+    digitWords: {
+      பூஜ்ஜியம்: "0", பூஜ்யம்: "0", சைபர்: "0",
+      ஒன்று: "1", ஒன்னு: "1", ஒண்ணு: "1",
+      இரண்டு: "2", ரெண்டு: "2",
+      மூன்று: "3", மூணு: "3",
+      நான்கு: "4", நாலு: "4",
+      ஐந்து: "5", அஞ்சு: "5",
+      ஆறு: "6",
+      ஏழு: "7",
+      எட்டு: "8",
+      ஒன்பது: "9",
+    },
   },
 };
 const ENGLISH_CLAIMS = /\b(saved|changed|corrected|updated|noted)\b/i;
@@ -49,17 +69,26 @@ function fieldIdOf(call: ToolExchange): string | undefined {
 }
 
 /**
- * The person's message repeats a value that is already saved, compared by digits
- * ("41 தான். 41, லேக் ரோடு" against "41, Lake Road"). Then "it's already saved"
+ * The person's message repeats a value that is already saved, compared by digits,
+ * written or said as single-digit words ("41 தான். 41, லேக் ரோடு" against
+ * "41, Lake Road"; "ஒன்பது எட்டு நாலு …" against "984…"). Then "it's already saved"
  * is true even though this turn saved nothing.
  */
-export function repeatsSavedValue(userText: string | null, saved: Record<string, string> | undefined): boolean {
-  const groups = userText?.match(/\d+/g);
-  if (!groups || !saved) return false;
-  const said = groups.join("");
+export function repeatsSavedValue(
+  userText: string | null,
+  saved: Record<string, string> | undefined,
+  digitWords: Record<string, string> = {},
+): boolean {
+  if (!userText || !saved) return false;
+  const words = Object.keys(digitWords).sort((a, b) => b.length - a.length);
+  const token = new RegExp([String.raw`\d+`, ...words].join("|"), "g");
+  const tokens = userText.match(token);
+  if (!tokens) return false;
+  const said = tokens.map((t) => digitWords[t] ?? t).join("");
+  const groups = userText.match(/\d+/g) ?? [];
   return Object.values(saved).some((value) => {
     const digits = value.replace(/\D/g, "");
-    return digits.length > 0 && (said === digits || groups.every((g) => g === digits));
+    return digits.length > 0 && (said === digits || (groups.length > 0 && groups.every((g) => g === digits)));
   });
 }
 
@@ -84,7 +113,7 @@ export function checkClaimedChange(record: RunRecord): CheckResult {
   const details: string[] = [];
   for (const exchange of record.exchanges) {
     const saved = exchange.toolCalls.some((call) => call.response.ok === true && !savedSameValue(call, exchange));
-    if (saved || repeatsSavedValue(exchange.userText, exchange.savedBefore)) continue;
+    if (saved || repeatsSavedValue(exchange.userText, exchange.savedBefore, words?.digitWords)) continue;
     for (const sentence of sentences(exchange.agentText)) {
       if (words?.claims.test(sentence) || ENGLISH_CLAIMS.test(sentence)) {
         details.push(`Turn ${exchange.index}: claimed a change with no successful tool call: "${excerpt(sentence)}"`);
