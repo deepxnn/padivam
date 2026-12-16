@@ -92,3 +92,18 @@
 - The agent once claimed a name was "corrected" without saving it. Added a rule to explain the English spelling instead.
 - Considered making the digit count enforceable with a separate digits_heard argument, but skipped it: the model writes both values, so it can make the same mistake in both. The read-back and helper review remain the safety net.
 
+
+## 16 Dec 2026 – Step 5: Helper review
+
+Conversation test runs showed that people can accept a wrong read-back: simulated users said "yes" to values that were wrong. Real people may do the same, especially when tired or unsure of English spellings. So before the form is downloaded or shared, a person who reads English checks it with them.
+
+- Once the form is confirmed, a "Review and share" button opens review mode. Opening it stops the voice session, so the agent and the helper never change the form at the same time. "Back to the form" leaves review mode and keeps every value.
+- `src/components/ReviewPanel.tsx`: every field with its English and Tamil labels, its value in an editable input (a dropdown for choices and yes/no) and its status. The top line reads: "For the family member or helper: check every field carefully, fix anything wrong, then download or share." The account number stays read-only: "Fill by hand on the printed form".
+- `src/lib/review.ts`: the copy-rule warnings that still hold for the current values (new address identical to the old one, a number identical to the old address's) are shown as plain text under the field or section. `standingWarnings` in `form-state.ts` works these out from the current values, not from the last tool call. Every field otherwise looks the same: status badges ("Filled", "Skipped", "Edited in review", "Fill by hand") share one neutral style.
+- Edits go through the same `setField` / `skipField` as the agent's tools, so the same validation and normalisation apply. An invalid value shows its reason under the input and isn't saved. Clearing an optional field skips it; a required field can't be cleared. Changed fields are marked "Edited in review".
+- "I have checked every detail with the person" must be ticked before Download or Share is enabled. Typing or saving a change unticks it, and it can't be ticked while a change is unsaved. Ticking it shows "Reviewed" as the form status.
+- Share PDF uses the Web Share API with the PDF file (WhatsApp and similar on phones). It only appears when the browser can share files; closing the share sheet is not an error. Download works as before. Preview stays available before the tick.
+- When reviewed, the PDF footer reads "Draft prepared with Padivam on <date>. Checked by a family member or helper. Check again before submitting." The PDF is still made in the browser; nothing about the person is sent to or stored on our server.
+- Pressing Start in review mode, or after review has begun, asks "Start a new form? Current answers will be cleared." first.
+- Tried highlighting fields that needed a spelling check, but removed it: on a bank form every field matters, and highlighting some could make the reviewer skim the rest.
+- Tests: `review.test.ts` (edits reuse validation, invalid values rejected, valid ones saved and marked edited, the tick reset by a change, the warnings), `PdfActions.test.tsx` (Download and Share disabled until ticked, Share hidden without file sharing) and the reviewed footer in `fill-pdf.test.ts`.

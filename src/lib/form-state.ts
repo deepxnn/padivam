@@ -115,15 +115,17 @@ function identicalWarning(
   for (const rule of form.copyRules ?? []) {
     if (!rule.identicalWarning) continue;
     if (!changedFieldIds.some((id) => id.startsWith(`${rule.toSection}.`))) continue;
-    const parts = copyableParts(form, rule);
-    const identical =
-      parts.length > 0 &&
-      parts.every((part) =>
-        sameValue(state[`${rule.fromSection}.${part}`], state[`${rule.toSection}.${part}`]),
-      );
-    if (identical) return rule.identicalWarning;
+    if (sectionsIdentical(form, state, rule)) return rule.identicalWarning;
   }
   return undefined;
+}
+
+function sectionsIdentical(form: FormDefinition, state: FormState, rule: CopyRule): boolean {
+  const parts = copyableParts(form, rule);
+  return (
+    parts.length > 0 &&
+    parts.every((part) => sameValue(state[`${rule.fromSection}.${part}`], state[`${rule.toSection}.${part}`]))
+  );
 }
 
 /** The warning for a value with digits that was just set to exactly its paired source value. */
@@ -137,6 +139,28 @@ function sameNumberWarning(form: FormDefinition, state: FormState, fieldId: stri
     if (sameValue(state[`${rule.fromSection}.${part}`], target)) return rule.sameNumberWarning;
   }
   return undefined;
+}
+
+export type StandingWarning = { sectionId: string; fieldId?: string; message: string };
+
+/**
+ * Copy-rule warnings that hold for the values as they are now, whenever they
+ * were set: the identical-section warning on the target section, and the
+ * same-number warning on each target field with digits that equals its source.
+ */
+export function standingWarnings(form: FormDefinition, state: FormState): StandingWarning[] {
+  const warnings: StandingWarning[] = [];
+  for (const rule of form.copyRules ?? []) {
+    if (rule.identicalWarning && sectionsIdentical(form, state, rule)) {
+      warnings.push({ sectionId: rule.toSection, message: rule.identicalWarning });
+    }
+    for (const part of copyableParts(form, rule)) {
+      const fieldId = `${rule.toSection}.${part}`;
+      const message = sameNumberWarning(form, state, fieldId);
+      if (message) warnings.push({ sectionId: rule.toSection, fieldId, message });
+    }
+  }
+  return warnings;
 }
 
 export const UNCHANGED_VALUE_WARNING =

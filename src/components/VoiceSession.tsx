@@ -6,8 +6,10 @@ import { defaultForm, findForm, isDevOnlyForm } from "@/forms";
 import { runFormTool } from "@/lib/form-agent";
 import { initialDraft, nextField, type FormDraft } from "@/lib/form-state";
 import { LiveSession, type DebugEvent, type LiveStatus, type Speaker } from "@/lib/live-session";
+import { initialReview, type ReviewState } from "@/lib/review";
 import DebugLog, { type LoggedEvent } from "./DebugLog";
 import FormPanel from "./FormPanel";
+import ReviewPanel from "./ReviewPanel";
 
 // `ended` marks a model turn that has finished, so the next words start a new bubble.
 type TranscriptEntry = { id: number; speaker: Speaker; text: string; ended?: boolean };
@@ -35,6 +37,8 @@ export default function VoiceSession({ formId }: { formId: string }) {
   const [draft, setDraft] = useState<FormDraft>(() => initialDraft(form));
   // How many times each field's value has changed; a new count replays its highlight.
   const [changeCounts, setChangeCounts] = useState<Record<string, number>>({});
+  const [reviewing, setReviewing] = useState(false);
+  const [review, setReview] = useState<ReviewState>(initialReview);
   // Tool calls need the latest draft synchronously, before React re-renders.
   const draftRef = useRef(draft);
   // Fields changed since the model last finished speaking; confirm_form is refused until they're read back.
@@ -73,6 +77,10 @@ export default function VoiceSession({ formId }: { formId: string }) {
   }
 
   function start() {
+    const reviewStarted = review.checked || review.edited.length > 0;
+    if ((reviewing || reviewStarted) && !window.confirm("Start a new form? Current answers will be cleared.")) return;
+    setReviewing(false);
+    setReview(initialReview());
     // Only one session at a time, even if Start fires twice before a re-render.
     sessionRef.current?.stop();
     setDebugLog([]);
@@ -132,6 +140,18 @@ export default function VoiceSession({ formId }: { formId: string }) {
   function stop() {
     sessionRef.current?.stop();
     sessionRef.current = null;
+  }
+
+  // The voice session stops first, so the agent and the helper never change the form at the same time.
+  function openReview() {
+    stop();
+    setReviewing(true);
+  }
+
+  function onReviewChange(nextDraft: FormDraft, nextReview: ReviewState) {
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
+    setReview(nextReview);
   }
 
   return (
@@ -199,13 +219,26 @@ export default function VoiceSession({ formId }: { formId: string }) {
         </div>
 
         <div className="mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:min-h-0 lg:overflow-y-auto lg:pr-2">
-          <FormPanel
-            form={form}
-            draft={draft}
-            languageCode={conversationLanguage.code}
-            nextFieldId={active ? nextField(form, draft.fields) : null}
-            changeCounts={changeCounts}
-          />
+          {reviewing ? (
+            <ReviewPanel
+              form={form}
+              draft={draft}
+              review={review}
+              languageCode={conversationLanguage.code}
+              onChange={onReviewChange}
+              onClose={() => setReviewing(false)}
+            />
+          ) : (
+            <FormPanel
+              form={form}
+              draft={draft}
+              languageCode={conversationLanguage.code}
+              nextFieldId={active ? nextField(form, draft.fields) : null}
+              changeCounts={changeCounts}
+              reviewed={review.checked}
+              onReview={openReview}
+            />
+          )}
         </div>
       </div>
 

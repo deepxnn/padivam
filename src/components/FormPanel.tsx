@@ -1,32 +1,55 @@
 import type { FormDefinition } from "@/forms/types";
 import { formStatus, type FieldStatus, type FormDraft, type FormStatus } from "@/lib/form-state";
-import PdfActions from "./PdfActions";
+import { BUTTON, DISABLED, ENABLED } from "./PdfActions";
 
-const STATUS_LABEL: Record<FieldStatus, string> = {
+export const STATUS_LABEL: Record<FieldStatus, string> = {
   empty: "Empty",
   filled: "Filled",
   skipped: "Skipped",
   handFill: "Fill by hand",
 };
 
-const STATUS_STYLE: Record<FieldStatus, string> = {
+export const STATUS_STYLE: Record<FieldStatus, string> = {
   empty: "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200",
   filled: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100",
   skipped: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400",
   handFill: "bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
 };
 
-const FORM_STATUS_LABEL: Record<FormStatus, string> = {
+// "Reviewed" is not part of the form state: it is the helper's tick on the review screen.
+type BadgeStatus = FormStatus | "reviewed";
+
+const FORM_STATUS_LABEL: Record<BadgeStatus, string> = {
   in_progress: "In progress",
   ready_to_confirm: "Ready to confirm",
   confirmed: "Confirmed",
+  reviewed: "Reviewed",
 };
 
-const FORM_STATUS_STYLE: Record<FormStatus, string> = {
+const FORM_STATUS_STYLE: Record<BadgeStatus, string> = {
   in_progress: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100",
   ready_to_confirm: "bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
   confirmed: "bg-emerald-600 text-white",
+  reviewed: "bg-sky-700 text-white",
 };
+
+const WAITING_REASON = {
+  in_progress: "Review and sharing open once every question is answered and confirmed.",
+  ready_to_confirm: "Review and sharing open once the answers have been read back and confirmed.",
+};
+
+export function FormStatusBadge({ status, reviewed }: { status: FormStatus; reviewed: boolean }) {
+  const badge: BadgeStatus = status === "confirmed" && reviewed ? "reviewed" : status;
+  return (
+    <p
+      role="status"
+      aria-live="polite"
+      className={`rounded-full px-4 py-1.5 text-base font-semibold ${FORM_STATUS_STYLE[badge]}`}
+    >
+      {FORM_STATUS_LABEL[badge]}
+    </p>
+  );
+}
 
 type Props = {
   form: FormDefinition;
@@ -36,9 +59,20 @@ type Props = {
   nextFieldId: string | null;
   /** Times each field's value has changed: a field flashes whenever its count goes up. */
   changeCounts?: Record<string, number>;
+  /** The helper has ticked that they checked every detail. */
+  reviewed: boolean;
+  onReview: () => void;
 };
 
-export default function FormPanel({ form, draft, languageCode, nextFieldId, changeCounts = {} }: Props) {
+export default function FormPanel({
+  form,
+  draft,
+  languageCode,
+  nextFieldId,
+  changeCounts = {},
+  reviewed,
+  onReview,
+}: Props) {
   const state = draft.fields;
   const status = formStatus(form, draft);
   return (
@@ -49,15 +83,25 @@ export default function FormPanel({ form, draft, languageCode, nextFieldId, chan
             <p className="text-sm text-zinc-500 dark:text-zinc-400">{form.organisation}</p>
             <h2 className="text-2xl font-semibold">{form.title}</h2>
           </div>
-          <p
-            role="status"
-            aria-live="polite"
-            className={`rounded-full px-4 py-1.5 text-base font-semibold ${FORM_STATUS_STYLE[status]}`}
-          >
-            {FORM_STATUS_LABEL[status]}
+          <FormStatusBadge status={status} reviewed={reviewed} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <div>
+            <button
+              type="button"
+              disabled={status !== "confirmed"}
+              onClick={onReview}
+              className={`${BUTTON} ${status === "confirmed" ? ENABLED : DISABLED}`}
+            >
+              Review and share
+            </button>
+          </div>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">
+            {status === "confirmed"
+              ? "A family member or helper checks every detail, then downloads or shares the PDF."
+              : WAITING_REASON[status]}
           </p>
         </div>
-        <PdfActions form={form} draft={draft} />
       </header>
 
       {form.sections.map((section) => (

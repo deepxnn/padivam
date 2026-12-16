@@ -63,7 +63,13 @@ export function fillFields(pdf: PDFDocument, form: FormDefinition, state: FormSt
   }
 }
 
-async function drawNotes(pdf: PDFDocument, form: FormDefinition, today: Date): Promise<void> {
+export function pdfFooter(date: Date, reviewed: boolean): string {
+  return reviewed
+    ? `Draft prepared with Padivam on ${formDate(date)}. Checked by a family member or helper. Check again before submitting.`
+    : `Draft prepared with Padivam on ${formDate(date)}. Check every detail before submitting.`;
+}
+
+async function drawNotes(pdf: PDFDocument, form: FormDefinition, today: Date, reviewed: boolean): Promise<void> {
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const pages = pdf.getPages();
   const pdfForm = pdf.getForm();
@@ -82,7 +88,7 @@ async function drawNotes(pdf: PDFDocument, form: FormDefinition, today: Date): P
     }
   }
 
-  const footer = `Draft prepared with Padivam on ${formDate(today)}. Check every detail before submitting.`;
+  const footer = pdfFooter(today, reviewed);
   for (const page of pages) {
     page.drawText(footer, { x: 48, y: 24, size: 8, font, color: FOOTER_COLOR });
   }
@@ -94,10 +100,11 @@ export async function fillPdf(
   form: FormDefinition,
   state: FormState,
   today: Date = new Date(),
+  reviewed = false,
 ): Promise<Uint8Array> {
   const pdf = await PDFDocument.load(templateBytes);
   fillFields(pdf, form, state);
-  await drawNotes(pdf, form, today);
+  await drawNotes(pdf, form, today, reviewed);
   pdf.getForm().flatten();
   return pdf.save();
 }
@@ -107,9 +114,10 @@ export async function buildFilledPdf(
   form: FormDefinition,
   state: FormState,
   today: Date = new Date(),
+  reviewed = false,
 ): Promise<Uint8Array> {
   if (!form.pdfTemplate) throw new Error(`The form "${form.id}" has no PDF template.`);
   const res = await fetch(form.pdfTemplate);
   if (!res.ok) throw new Error(`Could not load the PDF template (HTTP ${res.status}).`);
-  return fillPdf(await res.arrayBuffer(), form, state, today);
+  return fillPdf(await res.arrayBuffer(), form, state, today, reviewed);
 }

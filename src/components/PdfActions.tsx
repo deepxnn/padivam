@@ -3,23 +3,74 @@
 import { useEffect, useState } from "react";
 import type { FormDefinition } from "@/forms/types";
 import { buildFilledPdf, pdfFileName } from "@/lib/fill-pdf";
-import { formStatus, type FormDraft } from "@/lib/form-state";
+import type { FormDraft } from "@/lib/form-state";
 
-// Tied to the draft it was made from, so a later change can never show a stale PDF.
-type Pdf = { draft: FormDraft } & ({ url: string; fileName: string } | { error: string });
+type ReadyPdf = { url: string; file: File; canShareFile: boolean };
 
-const WAITING_REASON = {
-  in_progress: "The PDF is made once every question is answered and confirmed.",
-  ready_to_confirm: "The PDF is made once the answers have been read back and confirmed.",
+// Tied to what it was made from, so a later change can never show a stale PDF.
+type Pdf = { draft: FormDraft; reviewed: boolean } & (ReadyPdf | { error: string });
+
+export const BUTTON =
+  "rounded-lg px-4 py-2 text-base font-medium focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300";
+export const ENABLED = "bg-emerald-600 text-white hover:bg-emerald-700";
+export const DISABLED = "cursor-not-allowed bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500";
+
+type ButtonsProps = {
+  /** Undefined until the PDF is ready. */
+  pdf?: ReadyPdf;
+  /** True once the helper has ticked that they checked every detail. */
+  reviewed: boolean;
+  onDownload: () => void;
+  onShare: () => void;
 };
 
-const BUTTON =
-  "rounded-lg px-4 py-2 text-base font-medium focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-300";
-const ENABLED = "bg-emerald-600 text-white hover:bg-emerald-700";
-const DISABLED = "cursor-not-allowed bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500";
+/** Preview is always allowed; Download and Share wait for the helper's check. */
+export function PdfButtons({ pdf, reviewed, onDownload, onShare }: ButtonsProps) {
+  const enabled = Boolean(pdf) && reviewed;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {pdf ? (
+        <a href={pdf.url} target="_blank" rel="noopener" className={`${BUTTON} ${ENABLED}`}>
+          Preview PDF
+        </a>
+      ) : (
+        <button type="button" disabled className={`${BUTTON} ${DISABLED}`}>
+          Preview PDF
+        </button>
+      )}
+      <button
+        type="button"
+        disabled={!enabled}
+        onClick={onDownload}
+        className={`${BUTTON} ${enabled ? ENABLED : DISABLED}`}
+      >
+        Download PDF
+      </button>
+      {pdf?.canShareFile && (
+        <button
+          type="button"
+          disabled={!enabled}
+          onClick={onShare}
+          className={`${BUTTON} ${enabled ? ENABLED : DISABLED}`}
+        >
+          Share PDF
+        </button>
+      )}
+    </div>
+  );
+}
 
-export default function PdfActions({ form, draft }: { form: FormDefinition; draft: FormDraft }) {
+export default function PdfActions({
+  form,
+  draft,
+  reviewed,
+}: {
+  form: FormDefinition;
+  draft: FormDraft;
+  reviewed: boolean;
+}) {
   const [pdf, setPdf] = useState<Pdf | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!draft.confirmed) return;
@@ -27,66 +78,67 @@ export default function PdfActions({ form, draft }: { form: FormDefinition; draf
     let url: string | null = null;
     const today = new Date();
 
-    buildFilledPdf(form, draft.fields, today).then(
+    buildFilledPdf(form, draft.fields, today, reviewed).then(
       (bytes) => {
         if (cancelled) return;
         // pdf-lib's types predate typed-array generics; its output is ArrayBuffer-backed.
         const data = bytes as Uint8Array<ArrayBuffer>;
-        url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
-        setPdf({ draft, url, fileName: pdfFileName(form, today) });
+        const file = new File([data], pdfFileName(form, today), { type: "application/pdf" });
+        url = URL.createObjectURL(file);
+        // Sharing files works mostly on phones; elsewhere the Share button is hidden.
+        const canShareFile = typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+        setPdf({ draft, reviewed, url, file, canShareFile });
       },
       (err: unknown) => {
         if (cancelled) return;
         const detail = err instanceof Error ? err.message : String(err);
-        setPdf({ draft, error: `Could not make the PDF. ${detail}` });
+        setPdf({ draft, reviewed, error: `Could not make the PDF. ${detail}` });
       },
     );
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [form, draft]);
+  }, [form, draft, reviewed]);
 
-  const status = formStatus(form, draft);
-  const current = pdf?.draft === draft ? pdf : null;
+  const current = pdf?.draft === draft && pdf.reviewed === reviewed ? pdf : null;
+  const ready = current && "url" in current ? current : undefined;
 
-  if (status !== "confirmed") {
-    return (
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled className={`${BUTTON} ${DISABLED}`}>
-            Preview PDF
-          </button>
-          <button type="button" disabled className={`${BUTTON} ${DISABLED}`}>
-            Download PDF
-          </button>
-        </div>
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">{WAITING_REASON[status]}</p>
-      </div>
-    );
+  function download() {
+    if (!ready || !reviewed) return;
+    const link = document.createElement("a");
+    link.href = ready.url;
+    link.download = ready.file.name;
+    link.click();
+  }
+
+  async function share() {
+    if (!ready || !reviewed) return;
+    setShareError(null);
+    try {
+      await navigator.share({ files: [ready.file], title: ready.file.name });
+    } catch (err) {
+      // The person closed the share sheet: nothing went wrong.
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setShareError("Could not share the PDF. Download it instead, then share the file.");
+    }
   }
 
   return (
     <div className="flex flex-col gap-2">
-      {current && "url" in current ? (
-        <div className="flex flex-wrap gap-2">
-          <a href={current.url} target="_blank" rel="noopener" className={`${BUTTON} ${ENABLED}`}>
-            Preview PDF
-          </a>
-          <a href={current.url} download={current.fileName} className={`${BUTTON} ${ENABLED}`}>
-            Download PDF
-          </a>
-        </div>
-      ) : current ? (
+      {current && "error" in current ? (
         <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-red-800 dark:bg-red-950 dark:text-red-200">
           {current.error}
         </p>
       ) : (
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">Preparing the PDF…</p>
+        <PdfButtons pdf={ready} reviewed={reviewed} onDownload={download} onShare={share} />
       )}
-      <p className="text-sm text-zinc-600 dark:text-zinc-300">
-        A family member or helper should check every detail before it is submitted.
-      </p>
+      {!current && <p className="text-sm text-zinc-500 dark:text-zinc-400">Preparing the PDF…</p>}
+      {shareError && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          {shareError}
+        </p>
+      )}
     </div>
   );
 }

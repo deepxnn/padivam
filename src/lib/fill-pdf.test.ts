@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import { PDFDocument, PDFRadioGroup, PDFTextField } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { buildTemplate } from "../../scripts/make-form-template.mjs";
@@ -7,7 +8,7 @@ import { addressChangeForm as form } from "../forms/address-change";
 import { allForms } from "../forms";
 import { formFields, type FormDefinition } from "../forms/types";
 import { skipField } from "./form-state";
-import { TemplateMismatchError, checkTemplate, fillFields, fillPdf, formDate, pdfFileName } from "./fill-pdf";
+import { TemplateMismatchError, checkTemplate, fillFields, fillPdf, formDate, pdfFileName, pdfFooter } from "./fill-pdf";
 import { ANSWERS, TODAY, filledState } from "./test-fixtures";
 
 async function freshTemplate(): Promise<PDFDocument> {
@@ -85,5 +86,35 @@ describe("fill-pdf", () => {
   it("formats the footer date and file name", () => {
     expect(formDate(TODAY)).toBe("16/12/2026");
     expect(pdfFileName(form, TODAY)).toBe("padivam-address-change-2026-12-16.pdf");
+  });
+
+  it("says the draft was checked only when the helper has reviewed it", async () => {
+    const reviewed = pdfFooter(TODAY, true);
+    const unreviewed = pdfFooter(TODAY, false);
+    expect(reviewed).toBe(
+      "Draft prepared with Padivam on 16/12/2026. Checked by a family member or helper. Check again before submitting.",
+    );
+    expect(unreviewed).toBe("Draft prepared with Padivam on 16/12/2026. Check every detail before submitting.");
+
+    // Standard-font text is written into compressed page streams as hex.
+    const hex = (text: string) => Buffer.from(text, "latin1").toString("hex").toUpperCase();
+    const pdfText = async (isReviewed: boolean) => {
+      const bytes = Buffer.from(await fillPdf(await buildTemplate(form), form, filledState(), TODAY, isReviewed));
+      const raw = bytes.toString("latin1");
+      const streams = [...raw.matchAll(/stream\r?\n/g)].map((m) => {
+        const start = m.index + m[0].length;
+        const body = bytes.subarray(start, raw.indexOf("endstream", start));
+        try {
+          return inflateSync(body).toString("latin1");
+        } catch {
+          return "";
+        }
+      });
+      return streams.join("\n").toUpperCase();
+    };
+    const plain = await pdfText(false);
+    expect(plain).toContain(hex(unreviewed));
+    expect(plain).not.toContain(hex("Checked by a family member"));
+    expect(await pdfText(true)).toContain(hex(reviewed));
   });
 });
