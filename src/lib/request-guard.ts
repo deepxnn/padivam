@@ -13,11 +13,15 @@ export function fromOwnOrigin(request: Request): boolean {
   }
 }
 
-// The first X-Forwarded-For entry is the client as seen by our hosting
-// provider's proxy. Without a proxy in front, it can be faked.
+// On Vercel these are set by its proxy, which overwrites anything the client
+// sends; x-vercel-forwarded-for stays correct even if another proxy is put in
+// front. Without such a proxy (e.g. `next start` on its own), they can be faked.
 export function clientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
+  for (const header of ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"]) {
+    const ip = request.headers.get(header)?.split(",")[0]?.trim();
+    if (ip) return ip;
+  }
+  return "unknown";
 }
 
 /** A friendly 429 with Retry-After. `code` lets the page show its own message. */

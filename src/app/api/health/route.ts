@@ -1,14 +1,10 @@
 import { connection } from "next/server";
+import { geminiApiKey } from "@/lib/server-key";
 
-const PLACEHOLDER_KEY = "paste_your_key_here";
-
+// Says only whether a key is configured, never anything about the key itself.
 export async function GET() {
   // Without this, Next.js pre-renders the route at build time and the answer
   // would reflect the build machine's env, not the running server's.
   await connection();
-
-  const key = process.env.GEMINI_API_KEY?.trim();
-  const geminiKeyLoaded = Boolean(key) && key !== PLACEHOLDER_KEY;
-
-  return Response.json({ ok: true, geminiKeyLoaded });
+  return Response.json({ ok: true, geminiKeyLoaded: Boolean(geminiApiKey()) });
 }
