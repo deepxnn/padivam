@@ -1,0 +1,77 @@
+export type FieldType =
+  | "name" // a person's name
+  | "place" // area, city, district, state
+  | "addressLine" // house number and street
+  | "date"
+  | "phone" // Indian mobile number
+  | "email"
+  | "pincode"
+  | "choice"
+  | "yesNo"
+  | "freeText" // translated into simple English
+  | "sensitive"; // never asked; always filled by hand
+
+/** How the field is shown and asked in one conversation language. */
+export type SpokenField = {
+  label: string;
+  /** A suggested way to ask the question. Absent for fields that are never asked. */
+  ask?: string;
+};
+
+export type FieldDefinition = {
+  id: string;
+  label: string;
+  type: FieldType;
+  required: boolean;
+  /** Keyed by conversation language code, e.g. "ta-IN". */
+  spoken: Record<string, SpokenField>;
+  /** Human-readable target format, e.g. "DD/MM/YYYY". */
+  format?: string;
+  /** Allowed values, in English, for "choice" fields. */
+  options?: string[];
+  /** For dates of birth: reject dates that would make the person older than this. */
+  maxAgeYears?: number;
+};
+
+export type FormSection = {
+  id: string;
+  title: string;
+  /** Keyed by conversation language code. */
+  spokenTitle: Record<string, string>;
+  fields: FieldDefinition[];
+};
+
+/**
+ * Lets the agent fill one section from another when the person says they're the
+ * same ("the new address is the same as the old one"). Fields are paired by the
+ * part of their id after the section id: "oldAddress.city" ↔ "newAddress.city".
+ */
+export type CopyRule = {
+  /** Tool name the agent calls, e.g. "copy_from_old_address". */
+  tool: string;
+  fromSection: string;
+  toSection: string;
+  /**
+   * Returned with any change to toSection that leaves every paired part equal
+   * to fromSection. A warning, not a refusal: the person may confirm it.
+   */
+  identicalWarning?: string;
+};
+
+export type FormDefinition = {
+  id: string;
+  title: string;
+  organisation: string;
+  /** One English sentence for the agent: what this form is for. */
+  purpose: string;
+  sections: FormSection[];
+  copyRules?: CopyRule[];
+};
+
+export function sectionOf(form: FormDefinition, sectionId: string): FormSection | undefined {
+  return form.sections.find((section) => section.id === sectionId);
+}
+
+export function formFields(form: FormDefinition): FieldDefinition[] {
+  return form.sections.flatMap((section) => section.fields);
+}

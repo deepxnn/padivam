@@ -1,4 +1,6 @@
 import { Modality, type LiveConnectConfig } from "@google/genai";
+import { activeForm } from "@/forms";
+import { buildSystemInstruction, formTools } from "@/lib/form-agent";
 import { conversationLanguage } from "./language";
 
 export const LIVE_MODEL = "gemini-4-live";
@@ -9,17 +11,12 @@ export const LIVE_API_VERSION = "v1beta";
 // Used by both the token route (to lock the session) and the browser (to connect),
 // so the two can't drift apart.
 export function liveSessionConfig(): LiveConnectConfig {
-  const { code, englishName, voiceName } = conversationLanguage;
+  const { code, voiceName } = conversationLanguage;
 
   return {
     responseModalities: [Modality.AUDIO],
-    systemInstruction: [
-      `You are Padivam, a warm and patient helper.`,
-      `Always speak simple, everyday spoken ${englishName}, the way family talks at home, not formal or written ${englishName}.`,
-      `Keep every reply short: one or two sentences.`,
-      `Start the conversation yourself: greet the person and ask how they are.`,
-      `If you did not understand something, gently ask them to say it again.`,
-    ].join(" "),
+    systemInstruction: buildSystemInstruction(activeForm, conversationLanguage),
+    tools: [{ functionDeclarations: formTools(activeForm) }],
     speechConfig: {
       languageCode: code,
       ...(voiceName && {

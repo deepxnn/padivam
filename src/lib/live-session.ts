@@ -1,4 +1,10 @@
-import { GoogleGenAI, type LiveServerMessage, type Session } from "@google/genai";
+import {
+  GoogleGenAI,
+  type FunctionResponse,
+  type LiveServerMessage,
+  type LiveServerToolCall,
+  type Session,
+} from "@google/genai";
 import { GREETING_CUE, LIVE_API_VERSION, LIVE_MODEL, liveSessionConfig } from "@/config/live";
 import {
   INPUT_MIME_TYPE,
@@ -12,10 +18,23 @@ import {
 export type LiveStatus = "idle" | "connecting" | "listening" | "speaking" | "stopped" | "error";
 export type Speaker = "user" | "model";
 
+/** Development-only trace of the conversation, for reproducing problems. */
+export type DebugEvent =
+  | { kind: "session"; text: string }
+  | { kind: "user"; text: string }
+  | { kind: "model"; text: string; endedBy: "turn complete" | "tool call" | "interrupted" }
+  | { kind: "tool_call"; id?: string; name: string; args: Record<string, unknown> }
+  | { kind: "tool_response"; id?: string; name: string; response: Record<string, unknown> };
+
 export type LiveSessionEvents = {
   onStatus: (status: LiveStatus) => void;
   onTranscript: (speaker: Speaker, text: string) => void;
+  /** A model turn ended (completed, paused for a tool call, or interrupted). */
+  onTurnEnd: () => void;
+  onDebug?: (event: DebugEvent) => void;
   onError: (message: string) => void;
+  /** Runs a tool the model called and returns the result to send back to it. */
+  onToolCall: (name: string, args: Record<string, unknown>) => Record<string, unknown>;
 };
 
 const MESSAGES = {
@@ -35,6 +54,9 @@ export class LiveSession {
   private session: Session | null = null;
   private stopped = false;
   private live = false;
+  // Transcript text since the last turn boundary, for the debug log only.
+  private userText = "";
+  private modelText = "";
 
   // Must be called from a click handler: it creates the AudioContexts.
   constructor(events: LiveSessionEvents) {
@@ -69,6 +91,7 @@ export class LiveSession {
 
       this.live = true;
       this.session?.sendRealtimeInput({ text: GREETING_CUE });
+      this.debug({ kind: "session", text: "Connected; greeting cue sent." });
       this.events.onStatus("listening");
     } catch (err) {
       if (this.stopped) return;
@@ -79,6 +102,7 @@ export class LiveSession {
 
   stop(): void {
     if (this.stopped) return;
+    this.debug({ kind: "session", text: "Stopped by user." });
     this.cleanup();
     this.events.onStatus("stopped");
   }
@@ -107,6 +131,7 @@ export class LiveSession {
             },
             onclose: (e) => {
               if (this.stopped) return;
+              this.debug({ kind: "session", text: `Closed by server: code ${e.code} ${e.reason}`.trim() });
               const reason = e.reason ? ` (${e.reason})` : "";
               if (!ready) reject(new SessionError(`${MESSAGES.connectFailed}${reason}`));
               else this.fail(`${MESSAGES.closedByServer}${reason} Press Start to talk again.`);
@@ -124,24 +149,65 @@ export class LiveSession {
   private handleMessage(msg: LiveServerMessage): void {
     if (this.stopped) return;
     const content = msg.serverContent;
-    if (!content) return;
 
-    // The user started talking over the model: drop everything still queued.
-    if (content.interrupted) this.player.stopAll();
+    if (content) {
+      // The user started talking over the model: drop everything still queued.
+      if (content.interrupted) this.player.stopAll();
 
-    for (const part of content.modelTurn?.parts ?? []) {
-      const audio = part.inlineData;
-      if (audio?.data && audio.mimeType?.startsWith("audio/")) {
-        this.player.play(base64ToArrayBuffer(audio.data));
+      for (const part of content.modelTurn?.parts ?? []) {
+        const audio = part.inlineData;
+        if (audio?.data && audio.mimeType?.startsWith("audio/")) {
+          this.player.play(base64ToArrayBuffer(audio.data));
+        }
       }
+
+      if (content.inputTranscription?.text) {
+        this.userText += content.inputTranscription.text;
+        this.events.onTranscript("user", content.inputTranscription.text);
+      }
+      if (content.outputTranscription?.text) {
+        this.modelText += content.outputTranscription.text;
+        this.events.onTranscript("model", content.outputTranscription.text);
+      }
+
+      if (content.interrupted) this.endTurn("interrupted");
+      else if (content.turnComplete) this.endTurn("turn complete");
     }
 
-    if (content.inputTranscription?.text) {
-      this.events.onTranscript("user", content.inputTranscription.text);
+    if (msg.toolCall) {
+      this.endTurn("tool call");
+      this.handleToolCall(msg.toolCall);
     }
-    if (content.outputTranscription?.text) {
-      this.events.onTranscript("model", content.outputTranscription.text);
-    }
+  }
+
+  private endTurn(endedBy: "turn complete" | "tool call" | "interrupted"): void {
+    if (this.userText) this.debug({ kind: "user", text: this.userText });
+    if (this.modelText) this.debug({ kind: "model", text: this.modelText, endedBy });
+    this.userText = "";
+    this.modelText = "";
+    this.events.onTurnEnd();
+  }
+
+  private debug(event: DebugEvent): void {
+    this.events.onDebug?.(event);
+  }
+
+  // One response per call, matched by id, all sent back together.
+  private handleToolCall(toolCall: LiveServerToolCall): void {
+    const functionResponses: FunctionResponse[] = (toolCall.functionCalls ?? []).map((call) => {
+      const name = call.name ?? "";
+      const args = call.args ?? {};
+      this.debug({ kind: "tool_call", id: call.id, name, args });
+      let response: Record<string, unknown>;
+      try {
+        response = this.events.onToolCall(name, args);
+      } catch {
+        response = { ok: false, reason: "Saving failed because of an app error. Ask the question again." };
+      }
+      this.debug({ kind: "tool_response", id: call.id, name, response });
+      return { id: call.id, name, response };
+    });
+    if (functionResponses.length) this.session?.sendToolResponse({ functionResponses });
   }
 
   private fail(message: string): void {
