@@ -141,7 +141,8 @@ function sameNumberWarning(form: FormDefinition, state: FormState, fieldId: stri
   return undefined;
 }
 
-export type StandingWarning = { sectionId: string; fieldId?: string; message: string };
+/** `message` is the agent's wording; `helperMessage` is shown in review mode. */
+export type StandingWarning = { sectionId: string; fieldId?: string; message: string; helperMessage: string };
 
 /**
  * Copy-rule warnings that hold for the values as they are now, whenever they
@@ -152,12 +153,23 @@ export function standingWarnings(form: FormDefinition, state: FormState): Standi
   const warnings: StandingWarning[] = [];
   for (const rule of form.copyRules ?? []) {
     if (rule.identicalWarning && sectionsIdentical(form, state, rule)) {
-      warnings.push({ sectionId: rule.toSection, message: rule.identicalWarning });
+      warnings.push({
+        sectionId: rule.toSection,
+        message: rule.identicalWarning,
+        helperMessage: rule.identicalHelperWarning ?? rule.identicalWarning,
+      });
     }
     for (const part of copyableParts(form, rule)) {
       const fieldId = `${rule.toSection}.${part}`;
       const message = sameNumberWarning(form, state, fieldId);
-      if (message) warnings.push({ sectionId: rule.toSection, fieldId, message });
+      if (message) {
+        warnings.push({
+          sectionId: rule.toSection,
+          fieldId,
+          message,
+          helperMessage: rule.sameNumberHelperWarning ?? message,
+        });
+      }
     }
   }
   return warnings;
@@ -255,8 +267,12 @@ export function setField(
   if (refused) return { state, result: refused };
 
   const validation = validateField(findField(form, fieldId)!, rawValue, today);
+  // The helper's wording is for review mode only; the agent gets `reason`.
   if (!validation.ok) {
-    return { state, result: { field_id: fieldId, ...validation, ...progress(form, state) } };
+    return {
+      state,
+      result: { field_id: fieldId, ok: false, reason: validation.reason, ...progress(form, state) },
+    };
   }
 
   const previous = state[fieldId];

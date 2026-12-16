@@ -1,12 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { conversationLanguage } from "@/config/language";
+import { UI_TEXT_ENGLISH, conversationLanguage, type UiTextKey } from "@/config/language";
+import { GREETING_CUE } from "@/config/live";
 import { defaultForm, findForm, isDevOnlyForm } from "@/forms";
-import { runFormTool } from "@/lib/form-agent";
+import { buildContinueCue, runFormTool } from "@/lib/form-agent";
 import { initialDraft, nextField, type FormDraft } from "@/lib/form-state";
-import { LiveSession, type DebugEvent, type LiveStatus, type Speaker } from "@/lib/live-session";
+import {
+  LiveSession,
+  type DebugEvent,
+  type LiveStatus,
+  type SessionErrorCode,
+  type Speaker,
+} from "@/lib/live-session";
 import { initialReview, type ReviewState } from "@/lib/review";
+import Bilingual from "./Bilingual";
 import DebugLog, { type LoggedEvent } from "./DebugLog";
 import FormPanel from "./FormPanel";
 import ReviewPanel from "./ReviewPanel";
@@ -18,21 +26,53 @@ const IS_DEV = process.env.NODE_ENV === "development";
 const SHOW_DEBUG_LOG = IS_DEV;
 const DEBUG_LOG_LIMIT = 500;
 
-const STATUS_TEXT: Record<LiveStatus, string> = {
-  idle: "Press Start and speak.",
-  connecting: "Connecting…",
-  listening: "Listening…",
-  speaking: "Speaking…",
-  stopped: "Stopped.",
-  error: "Something went wrong.",
-};
+const ui = conversationLanguage.ui;
+const LANG = conversationLanguage.code;
+
+function statusText(status: LiveStatus, error: SessionErrorCode | null): UiTextKey {
+  if (error) return error;
+  return status === "error" ? "startFailed" : status;
+}
+
+function UiText({ text }: { text: UiTextKey }) {
+  return <Bilingual native={ui[text]} english={UI_TEXT_ENGLISH[text]} />;
+}
+
+const BIG_BUTTON =
+  "min-h-16 min-w-40 rounded-full px-8 py-2 text-base font-semibold text-white shadow-lg transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-offset-2 lg:min-h-20 lg:min-w-52";
+const GO = "bg-emerald-700 hover:bg-emerald-800 focus-visible:ring-emerald-300";
+const STOP = "bg-red-700 hover:bg-red-800 focus-visible:ring-red-300";
+const SECONDARY =
+  "min-h-16 rounded-full border-2 border-zinc-600 bg-background px-6 py-2 text-base font-semibold text-zinc-900 hover:bg-zinc-100 focus:outline-none focus-visible:ring-4 focus-visible:ring-zinc-300 dark:border-zinc-400 dark:text-zinc-100 dark:hover:bg-zinc-800 lg:min-h-20";
+
+// A turn's text is final once the next turn has started, its turn ended, or
+// the session is over; only then is it worth translating.
+function turnFinished(transcript: TranscriptEntry[], index: number, active: boolean): boolean {
+  return Boolean(transcript[index].ended) || index < transcript.length - 1 || !active;
+}
+
+/** An English translation of one turn, or null if it couldn't be had: then nothing is shown. */
+async function fetchTranslation(text: string): Promise<string | null> {
+  try {
+    const res = await fetch("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { translation?: unknown };
+    return typeof body.translation === "string" ? body.translation : null;
+  } catch {
+    return null;
+  }
+}
 
 const SPEAKER_LABEL: Record<Speaker, string> = { user: "You", model: "Padivam" };
 
 export default function VoiceSession({ formId }: { formId: string }) {
   const form = findForm(formId, IS_DEV) ?? defaultForm();
   const [status, setStatus] = useState<LiveStatus>("idle");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SessionErrorCode | null>(null);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [draft, setDraft] = useState<FormDraft>(() => initialDraft(form));
   // How many times each field's value has changed; a new count replays its highlight.
@@ -48,6 +88,10 @@ export default function VoiceSession({ formId }: { formId: string }) {
   const [debugLog, setDebugLog] = useState<LoggedEvent[]>([]);
   const nextDebugId = useRef(0);
   const transcriptBox = useRef<HTMLDivElement>(null);
+  // English translations of finished turns, by transcript id; null when translation failed.
+  const [translations, setTranslations] = useState<Record<number, string | null>>({});
+  const translationRequested = useRef(new Set<number>());
+  const [showTranslation, setShowTranslation] = useState(true);
   // Follow new messages only while the person hasn't scrolled up to read.
   const followTranscript = useRef(true);
 
@@ -56,7 +100,7 @@ export default function VoiceSession({ formId }: { formId: string }) {
   useEffect(() => {
     const box = transcriptBox.current;
     if (box && followTranscript.current) box.scrollTop = box.scrollHeight;
-  }, [transcript]);
+  }, [transcript, translations]);
 
   function onTranscriptScroll() {
     const box = transcriptBox.current;
@@ -65,6 +109,20 @@ export default function VoiceSession({ formId }: { formId: string }) {
   }
 
   const active = status === "connecting" || status === "listening" || status === "speaking";
+
+  // Translated in the background, one request per finished turn, so the voice conversation never waits.
+  useEffect(() => {
+    if (!showTranslation) return;
+    transcript.forEach((entry, index) => {
+      if (!turnFinished(transcript, index, active) || !entry.text.trim() || translationRequested.current.has(entry.id)) return;
+      translationRequested.current.add(entry.id);
+      void fetchTranslation(entry.text).then((translation) =>
+        setTranslations((prev) => ({ ...prev, [entry.id]: translation })),
+      );
+    });
+  }, [transcript, active, showTranslation]);
+  // Answers survive a dropped or stopped session, so the next one can carry on from them.
+  const hasAnswers = Object.values(draft.fields).some((f) => f.status === "filled" || f.status === "skipped");
 
   function logDebug(event: DebugEvent) {
     console.debug("[padivam]", event);
@@ -76,25 +134,46 @@ export default function VoiceSession({ formId }: { formId: string }) {
     setDebugLog((prev) => [...prev.slice(-(DEBUG_LOG_LIMIT - 1)), entry]);
   }
 
-  function start() {
+  function startNew() {
     const reviewStarted = review.checked || review.edited.length > 0;
-    if ((reviewing || reviewStarted) && !window.confirm("Start a new form? Current answers will be cleared.")) return;
+    if (
+      (hasAnswers || reviewing || reviewStarted) &&
+      !window.confirm(`${ui.newFormConfirm}\n${UI_TEXT_ENGLISH.newFormConfirm}`)
+    ) {
+      return;
+    }
     setReviewing(false);
     setReview(initialReview());
-    // Only one session at a time, even if Start fires twice before a re-render.
-    sessionRef.current?.stop();
     setDebugLog([]);
-    setError(null);
     setTranscript([]);
+    setTranslations({});
     followTranscript.current = true;
-    // A new session doesn't know earlier answers, so it starts from a blank form.
     const blank = initialDraft(form);
     draftRef.current = blank;
-    changedThisTurn.current = [];
     setDraft(blank);
     setChangeCounts({});
+    begin(GREETING_CUE);
+  }
 
-    const session = new LiveSession(form, {
+  // A new session knows nothing of the old one, so its first (hidden) message
+  // lists what is already saved and the next question, from our own form state.
+  function continueSession() {
+    setReviewing(false);
+    setTranscript((prev) => {
+      const last = prev[prev.length - 1];
+      if (!last || last.ended) return prev;
+      return [...prev.slice(0, -1), { ...last, ended: true }];
+    });
+    begin(buildContinueCue(form, draftRef.current, conversationLanguage));
+  }
+
+  function begin(openingCue: string) {
+    // Only one session at a time, even if a button fires twice before a re-render.
+    sessionRef.current?.stop();
+    setError(null);
+    changedThisTurn.current = [];
+
+    const session = new LiveSession(form, openingCue, {
       onStatus: setStatus,
       onError: setError,
       onToolCall: (name, args) => {
@@ -110,6 +189,8 @@ export default function VoiceSession({ formId }: { formId: string }) {
             for (const id of changed) counts[id] = (counts[id] ?? 0) + 1;
             return counts;
           });
+          // A change after the helper's check means they have to check again.
+          setReview((prev) => (prev.checked ? { ...prev, checked: false } : prev));
         }
         return response;
       },
@@ -156,21 +237,30 @@ export default function VoiceSession({ formId }: { formId: string }) {
 
   return (
     <>
-      {/* Narrow: one column, with the controls stuck to the top of the page.
+      {/* Narrow: one column: controls and status, then the transcript, then the form.
           Wide: a screen-high grid where the transcript and the form scroll on their own. */}
       <div className="flex w-full max-w-6xl flex-col gap-4 lg:grid lg:h-[calc(100dvh-2rem)] lg:grid-cols-2 lg:grid-rows-[auto_minmax(0,1fr)] lg:gap-x-8">
-        <div className="sticky top-0 z-10 flex flex-col items-center gap-3 bg-background/95 py-3 backdrop-blur lg:static lg:col-start-1 lg:bg-transparent lg:py-0 lg:backdrop-blur-none">
-          <button
-            type="button"
-            onClick={active ? stop : start}
-            className={`h-24 w-24 rounded-full text-xl font-semibold text-white shadow-lg transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-offset-2 lg:h-32 lg:w-32 lg:text-2xl ${
-              active
-                ? "bg-red-600 hover:bg-red-700 focus-visible:ring-red-300"
-                : "bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-300"
-            }`}
-          >
-            {active ? "Stop" : "Start"}
-          </button>
+        <div className="flex flex-col items-center gap-3 lg:col-start-1">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {active ? (
+              <button type="button" onClick={stop} className={`${BIG_BUTTON} ${STOP}`}>
+                <UiText text="stop" />
+              </button>
+            ) : hasAnswers ? (
+              <>
+                <button type="button" onClick={continueSession} className={`${BIG_BUTTON} ${GO}`}>
+                  <UiText text="continue" />
+                </button>
+                <button type="button" onClick={startNew} className={SECONDARY}>
+                  <UiText text="newForm" />
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={startNew} className={`${BIG_BUTTON} ${GO}`}>
+                <UiText text="start" />
+              </button>
+            )}
+          </div>
 
           {isDevOnlyForm(form.id) && (
             <p className="rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-900 dark:bg-violet-900 dark:text-violet-100">
@@ -178,44 +268,62 @@ export default function VoiceSession({ formId }: { formId: string }) {
             </p>
           )}
 
-          <p role="status" aria-live="polite" className="text-lg text-zinc-700 dark:text-zinc-300">
-            {STATUS_TEXT[status]}
+          <p
+            role="status"
+            aria-live="polite"
+            className={`w-full max-w-xl rounded-xl px-4 py-2 text-center text-xl font-semibold ${
+              error
+                ? "bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-100"
+                : "text-zinc-900 dark:text-zinc-100"
+            }`}
+          >
+            <UiText text={statusText(status, error)} />
           </p>
-
-          {error && (
-            <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-red-800 dark:bg-red-950 dark:text-red-200">
-              {error}
-            </p>
-          )}
         </div>
 
-        <div
-          ref={transcriptBox}
-          onScroll={onTranscriptScroll}
-          aria-label="Conversation"
-          className="h-80 w-full overflow-y-auto rounded-xl border border-zinc-200 p-3 text-left dark:border-zinc-800 lg:col-start-1 lg:h-auto lg:min-h-0"
-        >
-          {transcript.length === 0 ? (
-            <p className="p-2 text-zinc-500 dark:text-zinc-400">The conversation will appear here.</p>
-          ) : (
-            <ol className="flex flex-col gap-3">
-              {transcript.map((entry) => (
-                <li
-                  key={entry.id}
-                  className={`rounded-lg px-4 py-3 ${
-                    entry.speaker === "user"
-                      ? "bg-zinc-100 dark:bg-zinc-800"
-                      : "bg-emerald-50 dark:bg-emerald-950"
-                  }`}
-                >
-                  <span className="block text-sm font-semibold text-zinc-500 dark:text-zinc-400">
-                    {SPEAKER_LABEL[entry.speaker]}
-                  </span>
-                  <span className="text-lg">{entry.text}</span>
-                </li>
-              ))}
-            </ol>
-          )}
+        <div className="flex flex-col gap-2 lg:col-start-1 lg:min-h-0">
+          <label className="flex items-center gap-2 self-start text-base">
+            <input
+              type="checkbox"
+              checked={showTranslation}
+              onChange={(e) => setShowTranslation(e.target.checked)}
+              className="h-5 w-5 accent-emerald-700"
+            />
+            Show English translation
+          </label>
+          <div
+            ref={transcriptBox}
+            onScroll={onTranscriptScroll}
+            aria-label="Conversation"
+            className="h-64 w-full overflow-y-auto rounded-xl border border-zinc-200 p-3 text-left dark:border-zinc-800 lg:h-auto lg:min-h-0 lg:flex-1"
+          >
+            {transcript.length === 0 ? (
+              <p className="p-2 text-zinc-600 dark:text-zinc-300">The conversation will appear here.</p>
+            ) : (
+              <ol className="flex flex-col gap-3">
+                {transcript.map((entry, index) => (
+                  <li
+                    key={entry.id}
+                    className={`rounded-lg px-4 py-3 ${
+                      entry.speaker === "user"
+                        ? "bg-zinc-100 dark:bg-zinc-800"
+                        : "bg-emerald-50 dark:bg-emerald-950"
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold text-zinc-600 dark:text-zinc-300">
+                      {SPEAKER_LABEL[entry.speaker]}
+                    </span>
+                    <span lang={LANG} className="block break-words text-lg">
+                      {entry.text}
+                    </span>
+                    {showTranslation && turnFinished(transcript, index, active) && entry.text.trim() && (
+                      <Translation text={translations[entry.id]} />
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
         </div>
 
         <div className="mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:min-h-0 lg:overflow-y-auto lg:pr-2">
@@ -244,5 +352,17 @@ export default function VoiceSession({ formId }: { formId: string }) {
 
       {SHOW_DEBUG_LOG && <DebugLog events={debugLog} />}
     </>
+  );
+}
+
+function Translation({ text }: { text: string | null | undefined }) {
+  if (text === null) return null;
+  if (text === undefined) {
+    return <span className="mt-1 block text-lg text-zinc-600 italic dark:text-zinc-300">Translating…</span>;
+  }
+  return (
+    <span lang="en" className="mt-1 block break-words border-t border-zinc-300 pt-1 text-lg dark:border-zinc-600">
+      {text}
+    </span>
   );
 }

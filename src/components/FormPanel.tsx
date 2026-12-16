@@ -1,6 +1,13 @@
-import type { FormDefinition } from "@/forms/types";
+import type { FieldDefinition, FormDefinition } from "@/forms/types";
 import { formStatus, type FieldStatus, type FormDraft, type FormStatus } from "@/lib/form-state";
+import Bilingual from "./Bilingual";
 import { BUTTON, DISABLED, ENABLED } from "./PdfActions";
+
+/** A field's label in the conversation language, with the English (and "optional") under it. */
+export function FieldLabel({ field, languageCode }: { field: FieldDefinition; languageCode: string }) {
+  const optional = field.required ? "" : " (optional)";
+  return <Bilingual native={field.spoken[languageCode]?.label} english={`${field.label}${optional}`} />;
+}
 
 export const STATUS_LABEL: Record<FieldStatus, string> = {
   empty: "Empty",
@@ -12,7 +19,7 @@ export const STATUS_LABEL: Record<FieldStatus, string> = {
 export const STATUS_STYLE: Record<FieldStatus, string> = {
   empty: "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200",
   filled: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100",
-  skipped: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400",
+  skipped: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
   handFill: "bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
 };
 
@@ -80,7 +87,7 @@ export default function FormPanel({
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">{form.organisation}</p>
+            <p className="text-sm text-zinc-600 dark:text-zinc-300">{form.organisation}</p>
             <h2 className="text-2xl font-semibold">{form.title}</h2>
           </div>
           <FormStatusBadge status={status} reviewed={reviewed} />
@@ -107,12 +114,7 @@ export default function FormPanel({
       {form.sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-2">
           <h3 className="text-lg font-semibold">
-            {section.title}
-            {section.spokenTitle[languageCode] && (
-              <span className="ml-2 text-base font-normal text-zinc-500 dark:text-zinc-400">
-                {section.spokenTitle[languageCode]}
-              </span>
-            )}
+            <Bilingual native={section.spokenTitle[languageCode]} english={section.title} />
           </h3>
 
           <ul className="flex flex-col gap-2">
@@ -135,18 +137,10 @@ export default function FormPanel({
                 >
                   <div className="min-w-0">
                     <p className="text-base font-medium">
-                      {field.label}
-                      {!field.required && (
-                        <span className="ml-1 text-sm font-normal text-zinc-500"> (optional)</span>
-                      )}
+                      <FieldLabel field={field} languageCode={languageCode} />
                     </p>
-                    {field.spoken[languageCode] && (
-                      <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                        {field.spoken[languageCode].label}
-                      </p>
-                    )}
                     <p className="mt-1 break-words text-xl">
-                      {fieldState.value ?? <span className="text-zinc-400">—</span>}
+                      {fieldState.value ?? <span className="text-zinc-500">—</span>}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">

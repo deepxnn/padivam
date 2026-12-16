@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import type { FieldDefinition, FormDefinition } from "@/forms/types";
 import { formStatus, type FormDraft } from "@/lib/form-state";
 import { editInReview, reviewWarnings, type ReviewState } from "@/lib/review";
-import { FormStatusBadge, STATUS_LABEL } from "./FormPanel";
+import Bilingual from "./Bilingual";
+import { FieldLabel, FormStatusBadge, STATUS_LABEL } from "./FormPanel";
 import PdfActions, { BUTTON } from "./PdfActions";
 
 type Props = {
@@ -73,7 +74,7 @@ export default function ReviewPanel({ form, draft, review, languageCode, onChang
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">{form.organisation}</p>
+            <p className="text-sm text-zinc-600 dark:text-zinc-300">{form.organisation}</p>
             <h2 className="text-2xl font-semibold">Review: {form.title}</h2>
           </div>
           <FormStatusBadge status={formStatus(form, draft)} reviewed={review.checked} />
@@ -95,12 +96,7 @@ export default function ReviewPanel({ form, draft, review, languageCode, onChang
       {form.sections.map((section) => (
         <div key={section.id} className="flex flex-col gap-2">
           <h3 className="text-lg font-semibold">
-            {section.title}
-            {section.spokenTitle[languageCode] && (
-              <span className="ml-2 text-base font-normal text-zinc-500 dark:text-zinc-400">
-                {section.spokenTitle[languageCode]}
-              </span>
-            )}
+            <Bilingual native={section.spokenTitle[languageCode]} english={section.title} />
           </h3>
           <ul className="flex flex-col gap-2">
             {section.fields.map((field) => {
@@ -120,14 +116,8 @@ export default function ReviewPanel({ form, draft, review, languageCode, onChang
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <label htmlFor={field.type === "sensitive" ? undefined : inputId} className="min-w-0">
                       <span className="block text-base font-medium">
-                        {field.label}
-                        {!field.required && <span className="ml-1 text-sm font-normal text-zinc-500"> (optional)</span>}
+                        <FieldLabel field={field} languageCode={languageCode} />
                       </span>
-                      {field.spoken[languageCode] && (
-                        <span className="block text-sm text-zinc-500 dark:text-zinc-400">
-                          {field.spoken[languageCode].label}
-                        </span>
-                      )}
                     </label>
                     <div className="flex flex-wrap justify-end gap-1">
                       <span className={BADGE}>{STATUS_LABEL[fieldState.status]}</span>

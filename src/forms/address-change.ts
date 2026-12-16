@@ -31,6 +31,7 @@ export const addressChangeForm: FormDefinition = {
           type: "date",
           required: true,
           format: "DD/MM/YYYY",
+          minAgeYears: 18,
           maxAgeYears: 120,
           spoken: {
             "ta-IN": {
@@ -223,6 +224,10 @@ export const addressChangeForm: FormDefinition = {
       identicalWarning: "New address is identical to the old address.",
       sameNumberWarning:
         "Same as the old address value. Ask the person to say this number digit by digit to make sure.",
+      identicalHelperWarning:
+        "The new address is exactly the same as the old address. Check with the person that the address has really changed.",
+      sameNumberHelperWarning:
+        "This number is the same as in the old address. Check it with the person: speech recognition sometimes repeats a number it has just heard.",
     },
   ],
 };

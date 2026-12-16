@@ -1,4 +1,5 @@
 import { formFields, type FormDefinition } from "../forms/types";
+import { validateField } from "./form-validation";
 import { changedFieldIds, setField, skipField, standingWarnings, type FormDraft, type FormState } from "./form-state";
 
 /** The helper's review: which fields they changed, and whether they ticked "I have checked every detail". */
@@ -15,13 +16,16 @@ export type ReviewWarnings = {
   sections: Record<string, string[]>;
 };
 
-/** The form state's warnings that hold for the current values, e.g. a new address identical to the old one. */
+/**
+ * The form state's warnings that hold for the current values, e.g. a new address
+ * identical to the old one, in the wording meant for the helper.
+ */
 export function reviewWarnings(form: FormDefinition, state: FormState): ReviewWarnings {
   const warnings: ReviewWarnings = { fields: {}, sections: {} };
-  for (const { sectionId, fieldId, message } of standingWarnings(form, state)) {
+  for (const { sectionId, fieldId, helperMessage } of standingWarnings(form, state)) {
     const map = fieldId ? warnings.fields : warnings.sections;
     const key = fieldId ?? sectionId;
-    map[key] = [...(map[key] ?? []), message];
+    map[key] = [...(map[key] ?? []), helperMessage];
   }
   return warnings;
 }
@@ -49,6 +53,10 @@ export function editInReview(
 
   const cleared = rawValue.trim() === "";
   if (cleared && field.required) return { ok: false, error: "This answer is required and can't be left empty." };
+  if (!cleared) {
+    const check = validateField(field, rawValue, today);
+    if (!check.ok) return { ok: false, error: check.helper };
+  }
 
   const { state, result } = cleared
     ? skipField(form, draft.fields, fieldId)

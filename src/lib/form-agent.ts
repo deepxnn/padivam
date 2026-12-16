@@ -9,6 +9,7 @@ import {
 } from "../forms/types";
 import {
   changedFieldIds,
+  remainingFields,
   confirmForm,
   copySection,
   copyableParts,
@@ -139,6 +140,9 @@ function describeField(field: FieldDefinition, language: ConversationLanguage): 
   const parts = [`- ${field.id}: ${field.label}`, field.required ? "required" : "optional"];
   if (field.format) parts.push(`format ${field.format}`);
   if (field.options) parts.push(`one of: ${field.options.join(" / ")}`);
+  if (field.minAgeYears !== undefined && field.maxAgeYears !== undefined) {
+    parts.push(`the person's age must be ${field.minAgeYears} to ${field.maxAgeYears}`);
+  }
   if (field.type === "freeText") parts.push("translate into simple English");
   else if (field.type === "name" || field.type === "place" || field.type === "addressLine") {
     parts.push("transliterate into English letters");
@@ -166,6 +170,7 @@ HOW TO TALK
 - Always speak ${lang}, even if asked to switch. If the person asks for another language, kindly say in that language that only ${lang} is available for now, then continue in ${lang}.
 - Keep each turn short: one or two sentences.
 - Start by greeting the person warmly, then say in one sentence that you will fill this form together by asking a few questions. Then ask the first question.
+- If the first message says the person has reconnected, the form already has answers: don't greet them as if new or ask the first question. Follow that message instead.
 - Ask exactly one question per turn. The "ask like" lines are suggestions; say them naturally.
 - Be patient. The person may repeat themselves, change their mind, or not know an answer. If they correct an earlier answer, call ${SET_FIELD} again for that field.
 - If they talk about something else, reply briefly and kindly, then go back to the field in next_field.
@@ -316,4 +321,53 @@ export function runFormTool(
     ...(reset && { confirmation_reset: CONFIRMATION_RESET }),
   };
   return { draft: next, response: withReadBackValues(form, next, response, languageCode), changed };
+}
+
+/**
+ * The hidden first message of a session that continues an earlier one. The new
+ * session knows nothing of the old conversation, so this tells it, from our own
+ * form state, what is already saved and the one question to ask next.
+ * Fill-by-hand fields are never mentioned.
+ */
+export function buildContinueCue(
+  form: FormDefinition,
+  draft: FormDraft,
+  language: ConversationLanguage = conversationLanguage,
+): string {
+  const lang = language.englishName;
+  const askable = formFields(form).filter((f) => f.type !== "sensitive");
+  const describe = (f: FieldDefinition) => `${f.id} (${f.label})`;
+  const saved = askable
+    .filter((f) => draft.fields[f.id]?.status === "filled")
+    .map((f) => `- ${describe(f)}: ${draft.fields[f.id].value}`);
+  const skipped = askable.filter((f) => draft.fields[f.id]?.status === "skipped").map(describe);
+  const remaining = remainingFields(form, draft.fields);
+  const next = remaining[0] ?? null;
+
+  const lines = [
+    "The connection dropped and the person has just reconnected. This is not a new conversation: these answers are already saved in the form. Never ask for them again.",
+    "Saved answers:",
+    ...(saved.length ? saved : ["- (none)"]),
+  ];
+  if (skipped.length) lines.push(`Left out by the person: ${skipped.join(", ")}.`);
+
+  const resume = `Say in one short sentence of ${lang} that you are carrying on where you left off. Don't greet them as if new and don't explain the form again.`;
+  if (next) {
+    lines.push(
+      `remaining_fields: ${remaining.join(", ")}`,
+      `next_field: ${next}`,
+      `${resume} Then ask only the ${next} question, and carry on as usual.`,
+    );
+  } else if (draft.confirmed) {
+    lines.push(
+      `The form is already confirmed. Say in one short sentence of ${lang} that the form is ready, and ask if they want to change anything. If they don't, thank them warmly.`,
+    );
+  } else {
+    lines.push(
+      "form_complete: true",
+      `${resume} Then do the read-back, from the first section, using these current_values:`,
+      JSON.stringify(currentValues(form, draft.fields, language.code)),
+    );
+  }
+  return lines.join("\n");
 }

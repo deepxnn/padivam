@@ -1,8 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { LIVE_API_VERSION, LIVE_MODEL, liveSessionConfig } from "@/config/live";
 import { findForm } from "@/forms";
-
-const PLACEHOLDER_KEY = "paste_your_key_here";
+import { createRateLimiter } from "@/lib/rate-limit";
+import { clientIp, fromOwnOrigin, tooManyRequests } from "@/lib/request-guard";
+import { geminiApiKey } from "@/lib/server-key";
 
 // Must start a session within 1 minute; the session itself can't outlive
 // the Live API's 15-minute cap on audio sessions anyway.
@@ -11,8 +12,20 @@ const SESSION_WINDOW_MS = 15 * 60 * 1000;
 
 const FRIENDLY_ERROR = "Could not start a voice session right now. Please try again.";
 const UNKNOWN_FORM_ERROR = "This form isn't available.";
+const OTHER_ORIGIN_ERROR = "Voice sessions can only be started from this site.";
+const RATE_LIMITED_ERROR = "Too many voice sessions were started from this device. Please wait a few minutes and try again.";
+
+// Each token is a paid voice session. A form normally takes one or two
+// sessions, so this leaves room for reconnects. In memory only: see DEVLOG.
+const TOKEN_LIMIT = 5;
+const TOKEN_WINDOW_MS = 10 * 60 * 1000;
+const limiter = createRateLimiter({ limit: TOKEN_LIMIT, windowMs: TOKEN_WINDOW_MS });
 
 export async function POST(request: Request) {
+  if (!fromOwnOrigin(request)) {
+    return Response.json({ error: OTHER_ORIGIN_ERROR }, { status: 403 });
+  }
+
   const body: unknown = await request.json().catch(() => null);
   const formId = typeof body === "object" && body !== null ? (body as { formId?: unknown }).formId : undefined;
   // Allowlist only: development-only forms are refused in production.
@@ -21,8 +34,13 @@ export async function POST(request: Request) {
     return Response.json({ error: UNKNOWN_FORM_ERROR }, { status: 400 });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === PLACEHOLDER_KEY) {
+  const limit = limiter.check(clientIp(request));
+  if (!limit.ok) {
+    return tooManyRequests(RATE_LIMITED_ERROR, limit.retryAfterMs);
+  }
+
+  const apiKey = geminiApiKey();
+  if (!apiKey) {
     console.error("live-token: GEMINI_API_KEY is not set");
     return Response.json({ error: FRIENDLY_ERROR }, { status: 500 });
   }

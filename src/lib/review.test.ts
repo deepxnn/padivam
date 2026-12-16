@@ -9,19 +9,30 @@ const edit = (draft: FormDraft, review: ReviewState, fieldId: string, value: str
   editInReview(form, draft, review, fieldId, value, TODAY);
 
 describe("editing in review", () => {
-  it("rejects an invalid value with the same reason set_field gives, and changes nothing", () => {
+  it("rejects an invalid value with a helper-friendly message, and changes nothing", () => {
     const draft = confirmedDraft();
     const result = edit(draft, initialReview(), "mobile", "12345");
     const viaSetField = setField(form, draft.fields, "mobile", "12345", TODAY).result;
 
-    expect(result.ok).toBe(false);
-    expect(viaSetField.ok).toBe(false);
-    if (!result.ok) expect(result.error).toBe(viaSetField.reason);
+    expect(result).toEqual({ ok: false, error: "Mobile number must be 10 digits starting with 6, 7, 8 or 9." });
+    // The agent's wording is unchanged.
+    expect(viaSetField.reason).toBe("A mobile number needs exactly 10 digits, but this has 5.");
     expect(draft.fields.mobile.value).toBe(ANSWERS.mobile);
   });
 
   it("rejects non-English script in a name", () => {
-    expect(edit(confirmedDraft(), initialReview(), "fullName", "முருகன்").ok).toBe(false);
+    expect(edit(confirmedDraft(), initialReview(), "fullName", "முருகன்")).toEqual({
+      ok: false,
+      error: "Use English letters only.",
+    });
+  });
+
+  it("rejects a date of birth outside the 18 to 120 age range", () => {
+    expect(edit(confirmedDraft(), initialReview(), "dateOfBirth", "17/12/2008")).toEqual({
+      ok: false,
+      error: "The person must be 18 to 120 years old. This date makes them 17. Check the year.",
+    });
+    expect(edit(confirmedDraft(), initialReview(), "dateOfBirth", "16/12/2008").ok).toBe(true);
   });
 
   it("saves a valid value normalised like set_field, and marks the field edited", () => {
@@ -78,13 +89,22 @@ describe("review warnings", () => {
     expect(reviewWarnings(form, filledState())).toEqual({ fields: {}, sections: {} });
   });
 
-  it("shows the warning when the new address is identical to the old one", () => {
+  it("shows the helper's wording when the new address is identical to the old one", () => {
     let state = filledState();
     for (const part of ["line", "area", "city", "pincode"]) {
       state = setField(form, state, `newAddress.${part}`, ANSWERS[`oldAddress.${part}`], TODAY).state;
     }
     const warnings = reviewWarnings(form, state);
-    expect(warnings.sections).toEqual({ newAddress: [form.copyRules![0].identicalWarning] });
-    expect(warnings.fields["newAddress.pincode"]).toEqual([form.copyRules![0].sameNumberWarning]);
+    expect(warnings.sections).toEqual({
+      newAddress: [
+        "The new address is exactly the same as the old address. Check with the person that the address has really changed.",
+      ],
+    });
+    expect(warnings.fields["newAddress.pincode"]).toEqual([
+      "This number is the same as in the old address. Check it with the person: speech recognition sometimes repeats a number it has just heard.",
+    ]);
+    // The agent still gets its own wording in tool responses.
+    const { result } = setField(form, state, "newAddress.pincode", ANSWERS["oldAddress.pincode"], TODAY);
+    expect(result.warnings).toContain(form.copyRules![0].sameNumberWarning);
   });
 });

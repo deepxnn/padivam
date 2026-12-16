@@ -29,6 +29,8 @@ export type FieldDefinition = {
   format?: string;
   /** Allowed values, in English, for "choice" fields. */
   options?: string[];
+  /** For dates of birth: reject dates that would make the person younger than this. */
+  minAgeYears?: number;
   /** For dates of birth: reject dates that would make the person older than this. */
   maxAgeYears?: number;
 };
@@ -63,6 +65,10 @@ export type CopyRule = {
    * for it again digit by digit.
    */
   sameNumberWarning?: string;
+  /** How identicalWarning is shown to the family member or helper in review mode. */
+  identicalHelperWarning?: string;
+  /** How sameNumberWarning is shown to the family member or helper in review mode. */
+  sameNumberHelperWarning?: string;
 };
 
 export type FormDefinition = {

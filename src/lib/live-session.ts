@@ -5,7 +5,7 @@ import {
   type LiveServerToolCall,
   type Session,
 } from "@google/genai";
-import { GREETING_CUE, LIVE_API_VERSION, LIVE_MODEL, liveSessionConfig } from "@/config/live";
+import { LIVE_API_VERSION, LIVE_MODEL, liveSessionConfig } from "@/config/live";
 import type { FormDefinition } from "@/forms/types";
 import {
   INPUT_MIME_TYPE,
@@ -19,6 +19,15 @@ import {
 export type LiveStatus = "idle" | "connecting" | "listening" | "speaking" | "stopped" | "error";
 export type Speaker = "user" | "model";
 export type TurnEnd = "turn complete" | "tool call" | "interrupted";
+
+/** Why a session couldn't start or ended on its own. The page shows each in the conversation language. */
+export type SessionErrorCode =
+  | "micBlocked"
+  | "micMissing"
+  | "connectFailed"
+  | "startFailed"
+  | "rateLimited"
+  | "connectionLost";
 
 /** Development-only trace of the conversation, for reproducing problems. */
 export type DebugEvent =
@@ -34,24 +43,21 @@ export type LiveSessionEvents = {
   /** A model turn ended (completed, paused for a tool call, or interrupted). */
   onTurnEnd: (endedBy: TurnEnd) => void;
   onDebug?: (event: DebugEvent) => void;
-  onError: (message: string) => void;
+  onError: (code: SessionErrorCode) => void;
   /** Runs a tool the model called and returns the result to send back to it. */
   onToolCall: (name: string, args: Record<string, unknown>) => Record<string, unknown>;
 };
 
-const MESSAGES = {
-  tokenFailed: "Could not start a voice session right now. Please try again.",
-  connectFailed: "Could not connect to the voice service. Check your internet connection and try again.",
-  connectionError: "The connection to the voice service was lost.",
-  closedByServer: "The voice service ended the session.",
-};
-
-// Errors whose message is safe and meant to be shown to the user.
-class SessionError extends Error {}
+class SessionError extends Error {
+  constructor(readonly code: SessionErrorCode) {
+    super(code);
+  }
+}
 
 export class LiveSession {
   private events: LiveSessionEvents;
   private form: FormDefinition;
+  private openingCue: string;
   private mic: MicCapture;
   private player: PcmPlayer;
   private session: Session | null = null;
@@ -62,8 +68,10 @@ export class LiveSession {
   private modelText = "";
 
   // Must be called from a click handler: it creates the AudioContexts.
-  constructor(form: FormDefinition, events: LiveSessionEvents) {
+  // `openingCue` is sent as hidden text once connected, so the model speaks first.
+  constructor(form: FormDefinition, openingCue: string, events: LiveSessionEvents) {
     this.form = form;
+    this.openingCue = openingCue;
     this.events = events;
     this.mic = new MicCapture();
     this.player = new PcmPlayer((playing) => {
@@ -94,13 +102,13 @@ export class LiveSession {
       if (this.stopped) return;
 
       this.live = true;
-      this.session?.sendRealtimeInput({ text: GREETING_CUE });
-      this.debug({ kind: "session", text: "Connected; greeting cue sent." });
+      this.session?.sendRealtimeInput({ text: this.openingCue });
+      this.debug({ kind: "session", text: `Connected; opening cue sent:\n${this.openingCue}` });
       this.events.onStatus("listening");
     } catch (err) {
       if (this.stopped) return;
-      const friendly = err instanceof MicPermissionError || err instanceof SessionError;
-      this.fail(friendly ? err.message : MESSAGES.connectFailed);
+      const known = err instanceof MicPermissionError || err instanceof SessionError;
+      this.fail(known ? err.code : "connectFailed");
     }
   }
 
@@ -130,15 +138,14 @@ export class LiveSession {
               this.handleMessage(msg);
             },
             onerror: () => {
-              if (!ready) reject(new SessionError(MESSAGES.connectFailed));
-              else this.fail(MESSAGES.connectionError);
+              if (!ready) reject(new SessionError("connectFailed"));
+              else this.fail("connectionLost");
             },
             onclose: (e) => {
               if (this.stopped) return;
               this.debug({ kind: "session", text: `Closed by server: code ${e.code} ${e.reason}`.trim() });
-              const reason = e.reason ? ` (${e.reason})` : "";
-              if (!ready) reject(new SessionError(`${MESSAGES.connectFailed}${reason}`));
-              else this.fail(`${MESSAGES.closedByServer}${reason} Press Start to talk again.`);
+              if (!ready) reject(new SessionError("connectFailed"));
+              else this.fail("connectionLost");
             },
           },
         })
@@ -146,12 +153,15 @@ export class LiveSession {
           this.session = session;
           // Stop was pressed while connecting.
           if (this.stopped) session.close();
-        }, () => reject(new SessionError(MESSAGES.connectFailed)));
+        }, () => reject(new SessionError("connectFailed")));
     });
   }
 
   private handleMessage(msg: LiveServerMessage): void {
     if (this.stopped) return;
+    // The connection will close soon (the Live API's connection time limit).
+    // The page offers Continue when it does, so there's nothing to do here.
+    if (msg.goAway) this.debug({ kind: "session", text: `GoAway: ${msg.goAway.timeLeft ?? "?"} left` });
     const content = msg.serverContent;
 
     if (content) {
@@ -214,10 +224,10 @@ export class LiveSession {
     if (functionResponses.length) this.session?.sendToolResponse({ functionResponses });
   }
 
-  private fail(message: string): void {
+  private fail(code: SessionErrorCode): void {
     if (this.stopped) return;
     this.cleanup();
-    this.events.onError(message);
+    this.events.onError(code);
     this.events.onStatus("error");
   }
 
@@ -240,10 +250,11 @@ async function fetchToken(formId: string): Promise<string> {
       body: JSON.stringify({ formId }),
     });
   } catch {
-    throw new SessionError(MESSAGES.tokenFailed);
+    throw new SessionError("connectFailed");
   }
-  const body = (await res.json().catch(() => null)) as { token?: string; error?: string } | null;
-  if (!res.ok || !body?.token) throw new SessionError(body?.error ?? MESSAGES.tokenFailed);
+  if (res.status === 429) throw new SessionError("rateLimited");
+  const body = (await res.json().catch(() => null)) as { token?: string } | null;
+  if (!res.ok || !body?.token) throw new SessionError("startFailed");
   return body.token;
 }
 

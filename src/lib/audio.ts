@@ -49,8 +49,11 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
 registerProcessor("pcm-capture", PcmCaptureProcessor);
 `;
 
-// Message is written for the user and shown as-is.
-export class MicPermissionError extends Error {}
+export class MicPermissionError extends Error {
+  constructor(readonly code: "micBlocked" | "micMissing") {
+    super(code === "micBlocked" ? "Microphone access was blocked." : "No microphone was found.");
+  }
+}
 
 export class MicCapture {
   private ctx: AudioContext;
@@ -65,19 +68,15 @@ export class MicCapture {
 
   async open(): Promise<void> {
     try {
+      // Echo cancellation keeps a phone's speaker from being heard as the
+      // person talking, which would interrupt the agent mid-sentence.
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (err) {
       const name = err instanceof DOMException ? err.name : "";
-      if (name === "NotAllowedError" || name === "SecurityError") {
-        throw new MicPermissionError(
-          "Microphone access was blocked. Allow the microphone for this site in your browser settings, then press Start again.",
-        );
-      }
-      if (name === "NotFoundError") {
-        throw new MicPermissionError("No microphone was found. Connect one and press Start again.");
-      }
+      if (name === "NotAllowedError" || name === "SecurityError") throw new MicPermissionError("micBlocked");
+      if (name === "NotFoundError") throw new MicPermissionError("micMissing");
       throw err;
     }
   }

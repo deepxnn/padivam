@@ -107,3 +107,42 @@ Conversation test runs showed that people can accept a wrong read-back: simulate
 - Pressing Start in review mode, or after review has begun, asks "Start a new form? Current answers will be cleared." first.
 - Tried highlighting fields that needed a spelling check, but removed it: on a bank form every field matters, and highlighting some could make the reviewer skim the rest.
 - Tests: `review.test.ts` (edits reuse validation, invalid values rejected, valid ones saved and marked edited, the tick reset by a change, the warnings), `PdfActions.test.tsx` (Download and Share disabled until ticked, Share hidden without file sharing) and the reviewed footer in `fill-pdf.test.ts`.
+
+## 16 Dec 2026 – Step 6: Ready for real users
+
+The people this is for are mostly older, often on a phone, and may lose the connection halfway through. This step makes the voice page easy for them to use and stops a dropped session from losing their answers.
+
+### Voice page for older speakers
+- Base text is 18px (the root font size is 112.5%, so every Tailwind size scales with it; breakpoints don't, since media queries use the browser default). Grey helper text is a shade darker for contrast.
+- One big button: Start, Stop, or Continue. Every status and error the speaker sees (connecting, listening, speaking, stopped, connection lost, mic blocked, no mic, can't connect, too many attempts) and every button label comes from the language config (`ui` in `src/config/language.ts`), with the English line underneath for the helper (`UI_TEXT_ENGLISH`). Adding a language means adding its `ui` texts; no Tamil is in the logic.
+- `LiveSession` now reports an error code (`SessionErrorCode`) instead of an English sentence, and the page turns it into text. The status line and the error are one element, so there's one place to look.
+- The Tamil texts are simple spoken Tamil, but they should be checked by a native speaker with older relatives in mind.
+
+### Phones
+- Below the desktop breakpoint: button and status first, then the transcript, then the form, with smaller page padding and a smaller title. The controls are no longer stuck to the top on phones: with bigger bilingual buttons and status, a sticky block would cover about half a small screen. Desktop is unchanged.
+- The mic was already requested with echo cancellation, noise suppression and auto gain on; added a comment saying why (a phone's speaker heard as the person talking interrupts the agent).
+
+### Carrying on after a dropped session
+- Gemini Live connections end on their own (about 10 minutes per connection, 15 minutes per audio session without context compression), and networks drop. The form state and transcript now stay when that happens, and the page shows "தொடரவும் / Continue" and "புதிய படிவம் / New form". The same buttons appear after Stop whenever the form has an answer, so a mistaken Stop loses nothing. New form asks before clearing, in Tamil and English.
+- Continue gets a new token, connects, and sends a hidden first message built by `buildContinueCue` from our own form state: the saved values, the skipped fields, remaining_fields and next_field, telling the agent to say briefly that it is carrying on and ask only the next question. If every question is answered it goes to the read-back (with current_values); if the form was confirmed it only asks whether anything should change. Fill-by-hand fields are never mentioned. The system instruction has one new line: on a "reconnected" first message, don't greet as if new.
+- Considered Live API session resumption instead. Its handles last 2 hours, but our tokens lock the whole session config and allow one session (`uses: 1`, 15 minutes), so a handle would have to go through our server into each new token; handles also aren't available while the model is speaking or running a tool, which is when drops tend to happen; and it still needs a new connection. The cue works for every way a session ends (network, time limits, Stop, an expired token), uses state we already trust, and needs no server changes. The cost: the new session doesn't remember the conversation itself, only the form.
+- A change made by the agent after the helper ticked "checked every detail" now unticks it, as edits in review already did.
+
+### Messages for the helper
+- Every validation failure now has two wordings: `reason` for the agent (unchanged, still sent in tool responses) and `helper` for review mode, e.g. "Mobile number must be 10 digits starting with 6, 7, 8 or 9." and "Use English letters only." `setField` copies only `reason` into the tool response. Copy-rule warnings got helper wordings too (`identicalHelperWarning`, `sameNumberHelperWarning`).
+
+### Date of birth
+- Age must be 18 to 120 (`minAgeYears` beside `maxAgeYears`). The agent's reason says the computed age and the range; the instruction lists the range for the field; the helper sees "The person must be 18 to 120 years old. This date makes them 17. Check the year."
+
+### Protecting /api/live-token
+- Only requests from our own origin: the Origin header must match the Host (or X-Forwarded-Host behind a proxy). This stops other sites from spending our quota through visitors' browsers; a script can send any Origin, which is what the rate limit is for.
+- At most 5 tokens per IP per 10 minutes (sliding window, `src/lib/rate-limit.ts`), keyed on the first X-Forwarded-For address. Over the limit: 429 with Retry-After, and the page shows "too many attempts" in Tamil and English. A normal form takes one or two sessions, so this leaves room for a few reconnects.
+- The limit lives in the server process's memory, so it's best-effort: on serverless each instance has its own memory and a cold start resets it, so the real limit can be several times higher. At scale we'd keep the counts in a shared store with expiry (Redis, e.g. Upstash, or the host's KV) or use the platform's own rate limiting / WAF in front of the route, and add a per-user limit once there are accounts.
+
+### Tests
+- Age limits (both ends, birthday exactly), helper messages for every validator and that they never reach tool responses, review mode showing helper wording, the rate limiter (limit, per key, sliding window, refused requests not counted), the route's origin check and 429, and the Continue cue (built from form state, filled and skipped fields, next_field, read-back and confirmed cases, no fill-by-hand fields).
+
+### UI text fixes and transcript translation
+- The Tamil text had become too big. Back to normal sizes on the 18px base: buttons at body size, the status line one step larger. Tamil and English are now the same size everywhere, with the English directly under the Tamil (`src/components/Bilingual.tsx`): buttons, status and error messages, the New form confirmation, and the section and field labels in the form panel and review mode (Tamil first, English and "(optional)" under it).
+- Transcript translation exists so non-Tamil reviewers and helpers can follow the conversation; it uses an extra text-model call per turn. Each finished turn ("You" and "Padivam") gets an English line underneath. `/api/translate` sends one turn to `gemini-3.5-flash-lite` at temperature 0 and returns only the translation. It has the same origin check as `/api/live-token` (now shared in `src/lib/request-guard.ts`) and its own in-memory limit of 200 per IP per 10 minutes, and never logs the text (errors log only a status code).
+- Only finished turns are translated, in the background after the turn ends, so the voice conversation never waits. "Translating…" shows until the English arrives; if it fails, nothing is shown. "Show English translation" (on by default) hides them, and no requests are made while it's off.

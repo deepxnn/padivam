@@ -96,6 +96,74 @@ describe("validateDate", () => {
     expect(validateDate("16/12/1905", { maxAgeYears: 120 }, TODAY).ok).toBe(false);
     expect(validateDate("01/01/1850", { maxAgeYears: 120 }, TODAY).ok).toBe(false);
   });
+
+  it("checks the minimum age, counting the birthday exactly", () => {
+    const adult = { minAgeYears: 18, maxAgeYears: 120 };
+    expect(validateDate("16/12/2008", adult, TODAY).ok).toBe(true);
+    expect(validateDate("17/12/2008", adult, TODAY).ok).toBe(false);
+    expect(validateDate("01/01/2015", adult, TODAY).ok).toBe(false);
+    expect(validateDate("17/12/1905", adult, TODAY).ok).toBe(true);
+    expect(validateDate("16/12/1905", adult, TODAY).ok).toBe(false);
+  });
+
+  it("explains the age limits to the agent and to the helper", () => {
+    const result = validateDate("17/12/2008", { minAgeYears: 18, maxAgeYears: 120 }, TODAY);
+    expect(result).toEqual({
+      ok: false,
+      reason: "That would make the person 17 years old, but the age must be 18 to 120. Check the year with the person.",
+      helper: "The person must be 18 to 120 years old. This date makes them 17. Check the year.",
+    });
+  });
+});
+
+describe("helper messages", () => {
+  const helper = (result: ReturnType<typeof validateMobile>) => (result.ok ? null : result.helper);
+
+  it("words problems for the family member or helper, separately from the agent's reason", () => {
+    for (const bad of ["12345", "5876543210", "98765abcde"]) {
+      expect(helper(validateMobile(bad))).toBe("Mobile number must be 10 digits starting with 6, 7, 8 or 9.");
+    }
+    expect(helper(validateName("முருகன்"))).toBe("Use English letters only.");
+    expect(helper(validatePlace("மதுரை"))).toBe("Use English letters only.");
+    expect(helper(validatePincode("060004"))).toBe("Pincode must be 6 digits and can't start with 0.");
+    expect(helper(validateDate("1958-08-05"))).toBe("Write the date as DD/MM/YYYY, for example 05/08/1958.");
+    expect(helper(validateEmail("murugan@"))).toBe("Enter a valid email address, like name@example.com.");
+  });
+
+  it("gives every failure a helper message", () => {
+    for (const result of [
+      validateName(""),
+      validateAddressLine("12 @ street"),
+      validateDate("31/04/1990"),
+      validateDate("10/13/1990"),
+      validateDate("01/01/2030", {}, TODAY),
+      validateChoice("Passport", ["Voter ID"]),
+      validateYesNo("maybe"),
+      validateFreeText("x".repeat(301)),
+    ]) {
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.helper.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("never sends the helper message to the agent", () => {
+    const young = setField(addressChangeForm, initialFormState(addressChangeForm), "dateOfBirth", "01/01/2015", TODAY);
+    expect(young.result.ok).toBe(false);
+    expect(young.result.reason).toBe(
+      "That would make the person 11 years old, but the age must be 18 to 120. Check the year with the person.",
+    );
+    expect(young.result).not.toHaveProperty("helper");
+
+    const mobile = setField(addressChangeForm, initialFormState(addressChangeForm), "mobile", "12345", TODAY);
+    expect(mobile.result.reason).toBe("A mobile number needs exactly 10 digits, but this has 5.");
+    expect(mobile.result).not.toHaveProperty("helper");
+  });
+
+  it("tells the agent the date of birth's age limits", () => {
+    expect(buildSystemInstruction(addressChangeForm, conversationLanguage)).toContain(
+      "the person's age must be 18 to 120",
+    );
+  });
 });
 
 describe("validateMobile", () => {

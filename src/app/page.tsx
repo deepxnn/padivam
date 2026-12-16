@@ -6,10 +6,10 @@ import { DEFAULT_FORM_ID } from "@/forms";
 
 export default function Home() {
   return (
-    <main className="flex flex-1 flex-col items-center gap-8 p-8 pt-16 text-center">
+    <main className="flex flex-1 flex-col items-center gap-4 px-4 py-4 text-center lg:gap-8 lg:p-8 lg:pt-16">
       <div className="flex flex-col gap-3">
-        <h1 className="text-4xl font-semibold">Padivam</h1>
-        <p className="text-lg text-zinc-600 dark:text-zinc-400">
+        <h1 className="text-2xl font-semibold lg:text-4xl">Padivam</h1>
+        <p className="hidden text-lg text-zinc-700 lg:block dark:text-zinc-300">
           Speak in {conversationLanguage.englishName}, fill English forms.
         </p>
       </div>
